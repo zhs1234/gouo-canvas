@@ -239,12 +239,27 @@ func InitDB() (err error) {
 		}
 
 		logger.SysLog("database migrated")
-		err = createRootAccountIfNeed()
-		return err
+		if err := createRootAccountIfNeed(); err != nil {
+			return err
+		}
+		return initServerAddress()
 	} else {
 		logger.FatalLog(err)
 	}
 	return err
+}
+
+// 安装向导只补齐缺失的站点地址，重启或重试时保留管理员的修改。
+func initServerAddress() error {
+	address := strings.TrimRight(os.Getenv("GOUO_INITIAL_SERVER_ADDRESS"), "/")
+	if address == "" {
+		return nil
+	}
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("初始站点地址无效")
+	}
+	return DB.Where(&Option{Key: "ServerAddress"}).Attrs(Option{Value: address}).FirstOrCreate(&Option{}).Error
 }
 
 // func MigrateDB(db *gorm.DB) error {

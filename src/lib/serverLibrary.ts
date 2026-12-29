@@ -15,6 +15,7 @@ import { blobToDataUrl } from './dataUrl'
 import { dataUrlToBlob } from './canvasImage'
 import { removeKeyedBackgroundFromDataUrl } from './transparentImage'
 import {
+  backendRequest,
   fetchCloudAssetContent,
   getCloudStorage,
   GouoAssetMissingError,
@@ -123,6 +124,11 @@ function getTaskResultMeta(task: TaskRecord) {
   }
 }
 
+function outputPositions(count: number, errors: TaskRecord['outputErrors']) {
+  const failed = new Set(errors?.map((item) => item.requestIndex))
+  return Array.from({ length: count + failed.size }, (_, index) => index).filter((index) => !failed.has(index))
+}
+
 async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
   const meta = task.result_meta || {}
   const ids = (role: GouoCloudTaskAsset['role']) => task.assets
@@ -130,12 +136,26 @@ async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
     .sort((a, b) => a.position - b.position)
     .map((link) => link.client_image_id || `cloud-${link.asset_id}`)
   for (const link of task.assets) await mapAsset(link.client_image_id || `cloud-${link.asset_id}`, link.asset)
-  const outputs = ids('output')
+  const originals = task.assets.filter((link) => link.role === 'output').sort((a, b) => a.position - b.position)
+  const outputs = originals.map((link) => link.client_image_id || `cloud-${link.asset_id}`)
+  const errors = Array.isArray(meta.outputErrors) ? meta.outputErrors as NonNullable<TaskRecord['outputErrors']> : []
+  const n = Number(task.params?.n)
+  const positions = new Set(originals.map((link) => link.position))
+  // 旧版整条上传曾将成功图连续编号。只有云端多出结果且原序号能完整对齐时，才清除下载失败标记。
+  const recovered = errors.length > 0 && outputs.length + errors.length > n && Number.isInteger(n) && n <= 10 &&
+    positions.size === outputs.length && originals.every(({ position }) => Number.isInteger(position) && position >= 0 && position < n) &&
+    errors.every((item) => item && Number.isInteger(item.requestIndex) && item.requestIndex >= 0 && item.requestIndex < n) &&
+    new Set(errors.map((item) => item.requestIndex)).size === errors.length &&
+    new Set([...positions, ...errors.map((item) => item.requestIndex)]).size === n
+  const remaining = recovered ? errors.filter((item) => !positions.has(item.requestIndex)) : errors
   const transparent = Boolean(meta.transparentOutput)
   const transparentIds = Array.isArray(meta.transparentOutputImageIds) ? meta.transparentOutputImageIds as string[] : []
-  const outputImages = transparent ? outputs.map((id, index) => transparentIds[index] || `${id}~transparent`) : outputs
+  const oldPositions = recovered ? outputPositions(n - errors.length, errors) : null
+  const outputImages = transparent ? outputs.map((id, index) => {
+    const oldIndex = oldPositions ? oldPositions.indexOf(originals[index].position) : index
+    return transparentIds[oldIndex] || `${id}~transparent`
+  }) : outputs
   if (transparent) {
-    const originals = task.assets.filter((link) => link.role === 'output').sort((a, b) => a.position - b.position)
     for (const [index, id] of outputImages.entries()) await mapAsset(id, originals[index].asset, 'transparent')
   }
   return {
@@ -148,7 +168,7 @@ async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
     apiModel: task.model,
     gouoPriceVersion: typeof meta.gouoPriceVersion === 'string' ? meta.gouoPriceVersion : undefined,
     gouoPriceCNY: typeof meta.gouoPriceCNY === 'number' && meta.gouoPriceCNY > 0 ? meta.gouoPriceCNY : undefined,
-    actualParams: meta.actualParams as TaskRecord['actualParams'],
+    actualParams: recovered ? { ...(meta.actualParams as TaskRecord['actualParams']), n: outputs.length } : meta.actualParams as TaskRecord['actualParams'],
     actualParamsByImage: meta.actualParamsByImage as TaskRecord['actualParamsByImage'],
     revisedPromptByImage: meta.revisedPromptByImage as TaskRecord['revisedPromptByImage'],
     transparentOutput: transparent,
@@ -159,7 +179,7 @@ async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
     maskImageId: ids('mask')[0] || null,
     outputImages,
     transparentOriginalImages: transparent ? outputs : undefined,
-    outputErrors: meta.outputErrors as TaskRecord['outputErrors'],
+    outputErrors: remaining.length ? remaining : undefined,
     status: task.status,
     error: task.error_message || null,
     createdAt: task.client_created_at || task.created_at,
@@ -175,13 +195,15 @@ async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
 // 生成这些图片的设备保留本地图片编号，只补上服务端信息，避免重新下载。
 function mergeWithLocal(local: TaskRecord | undefined, server: TaskRecord): TaskRecord {
   if (!local) return server
+  const stale = local.outputImages.length + (local.outputErrors?.length ?? 0) > local.params.n
   const keep = <T,>(a: T[] | undefined, b: T[] | undefined) => (a?.length && a.length === b?.length ? a : b)
   const defined = Object.fromEntries(Object.entries(server).filter(([, value]) => value !== undefined))
   return {
     ...local,
     ...defined,
     cloudHiddenAt: server.cloudHiddenAt,
-    outputImages: keep(local.outputImages, server.outputImages) ?? [],
+    outputErrors: server.outputErrors ?? (server.outputImages.length >= local.params.n ? undefined : local.outputErrors),
+    outputImages: stale && server.transparentOutput ? server.outputImages : keep(local.outputImages, server.outputImages) ?? [],
     transparentOriginalImages: keep(local.transparentOriginalImages, server.transparentOriginalImages),
     inputImageIds: keep(local.inputImageIds, server.inputImageIds) ?? [],
     maskImageId: local.maskImageId ?? server.maskImageId,
@@ -221,6 +243,22 @@ function applyServerTasks(serverTasks: TaskRecord[]) {
   }
   for (const task of changed) void putTask(task)
   return skipped
+}
+
+// 旧版本可能已把同一位置同时记为成功和失败，增量同步不会再下发未变更的作品。
+export async function refreshBatchOutputs(task: TaskRecord) {
+  if (!serverLibraryGate.enabled || !task.cloudId) return task
+  const cloud = await backendRequest<GouoCloudTask>(`/api/gouo/tasks/${encodeURIComponent(task.cloudId)}`)
+  if (cloud.client_task_id !== task.id || cloud.id !== task.cloudId || cloud.hidden_at || !isStorageScopeCurrent()) {
+    throw new Error('作品已变化，请重新打开后再试')
+  }
+  const server = await serverTaskToLocal(cloud)
+  const current = useStore.getState().tasks.find((item) => item.id === task.id)
+  if (current !== task || server.outputImages.length < current.outputImages.length || server.params.n !== current.params.n) {
+    throw new Error('作品已变化，请重新打开后再试')
+  }
+  applyServerTasks([server])
+  return useStore.getState().tasks.find((item) => item.id === task.id) ?? task
 }
 
 // 服务端按更新时间倒序返回，读到上次已见过的记录即可停止；首次登录读取全部。
@@ -378,7 +416,8 @@ async function uploadTask(task: TaskRecord) {
   if (task.maskTargetImageId) links.push({ imageId: task.maskTargetImageId, role: 'mask_target', position: 0 })
   if (task.maskImageId) links.push({ imageId: task.maskImageId, role: 'mask', position: 0 })
   const outputs = task.transparentOriginalImages?.length ? task.transparentOriginalImages : task.outputImages
-  outputs.forEach((imageId, position) => links.push({ imageId, role: 'output', position }))
+  const positions = outputPositions(outputs.length, task.outputErrors)
+  outputs.forEach((imageId, index) => links.push({ imageId, role: 'output', position: positions[index] }))
   if (links.length > 32) throw new Error(`作品包含 ${links.length} 张图片，超过单个作品 32 张的上限`)
   const assets = []
   for (const link of links) {
@@ -429,8 +468,7 @@ export async function recordServerTask(taskId: string) {
     try {
       const outputs = task.transparentOriginalImages?.length ? task.transparentOriginalImages : task.outputImages
       // 并发批量中失败的请求不产出图片，服务端按原请求序号保存：成功图片依次对应未失败的序号。
-      const failed = new Set(task.outputErrors?.map((item) => item.requestIndex))
-      const positions = Array.from({ length: outputs.length + failed.size }, (_, index) => index).filter((index) => !failed.has(index))
+      const positions = outputPositions(outputs.length, task.outputErrors)
       const meta = {
         prompt: task.prompt,
         params: task.params as unknown as Record<string, unknown>,
@@ -441,7 +479,7 @@ export async function recordServerTask(taskId: string) {
           input: task.inputImageIds,
           ...(task.maskImageId ? { mask: [task.maskImageId] } : {}),
         },
-        ...(failed.size && positions.length === outputs.length ? { client_image_positions: { output: positions } } : {}),
+        ...(task.outputErrors?.length && positions.length === outputs.length ? { client_image_positions: { output: positions } } : {}),
         collection_ids: task.favoriteCollectionIds ?? [],
       }
       const cloud = await patchCloudTaskMeta(task.id, meta).catch(async (err) => {

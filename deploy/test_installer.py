@@ -39,6 +39,7 @@ class WizardTests(unittest.TestCase):
         self.assertEqual(app.existing(), self.cfg)
         env = (app.STATE / 'app.env').read_text()
         self.assertNotIn(self.data['password'], env)
+        self.assertIn('GOUO_INITIAL_SERVER_ADDRESS=https://canvas.example.com\n', env)
         keys = {line.split('=', 1)[1] for line in env.splitlines() if line.startswith(('MYSQL_', 'SESSION_SECRET', 'USER_TOKEN_SECRET'))}
         self.assertEqual(len(keys), 4)
         self.assertTrue(all(len(value) == 64 for value in keys))
@@ -61,9 +62,24 @@ class WizardTests(unittest.TestCase):
                 for name in ('db', 'redis'):
                     self.assertNotIn('ports', services[name])
                 backend = services['backend']
+                for service in ('backend', 'web'):
+                    self.assertEqual(services[service]['environment']['GOUO_MAX_REQUEST_MIB'], '128')
                 self.assertEqual(backend['environment']['SESSION_COOKIE_SECURE'], str(bool(domain)).lower())
                 self.assertEqual(backend['secrets'][0]['source'], 'first_password')
                 self.assertEqual(backend['environment']['GOUO_INITIAL_ADMIN'], self.cfg['admin'])
+
+                expected = 'https://' + domain if domain else 'http://127.0.0.1:18080'
+                self.assertEqual(backend['environment']['GOUO_INITIAL_SERVER_ADDRESS'], expected)
+
+    def test_https_checks_backend_address(self):
+        with patch.object(app.http.client, 'HTTPConnection') as client, patch.object(app.ssl, 'create_default_context'):
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"success":true,"data":{"server_address":"http://localhost:3000"}}'
+            with self.assertRaisesRegex(ValueError, '站点地址'):
+                app.probe(443, '/api/status', self.cfg['domain'])
+            response.read.return_value = b'{"success":true,"data":{"server_address":"https://canvas.example.com"}}'
+            self.assertTrue(app.probe(443, '/api/status', self.cfg['domain']))
 
     def test_refuse_existing_volumes(self):
         with patch.object(app, 'check_host', return_value=[]), patch.object(shutil, 'which', return_value='docker'), \

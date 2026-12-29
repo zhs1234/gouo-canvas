@@ -3,6 +3,7 @@ services:
   backend:
     environment:
       GOUO_INITIAL_ADMIN: ${GOUO_INITIAL_ADMIN:?}
+      GOUO_INITIAL_SERVER_ADDRESS: ${GOUO_INITIAL_SERVER_ADDRESS:-}
       GOUO_INITIAL_ROOT_PASSWORD_FILE: /run/secrets/first_password
     secrets:
       - first_password

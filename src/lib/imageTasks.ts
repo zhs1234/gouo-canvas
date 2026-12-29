@@ -11,6 +11,7 @@ import { getActionableErrorMessage, requestUserCenter } from './userGuidance'
 import { isStorageScopeCurrent } from './storageScope'
 import { formatPoints } from './accountUsage'
 import { MAX_PROMPT_LENGTH, promptCodePointLength } from './inputValidation'
+import { assertImageInputPayloadSize } from './imageApiShared'
 
 interface ImageTaskInput {
   prompt: string
@@ -88,6 +89,18 @@ async function submitFromInput(options: SubmitOptions = {}, input?: ImageTaskInp
     if (promptCodePointLength(prompt) > MAX_PROMPT_LENGTH) {
       showToast(`提示词不能超过 ${MAX_PROMPT_LENGTH} 字，请精简后再生成`, 'error')
       return
+    }
+
+    // 落库前按 Base64 长度检查，避免同时解码多张大图。转为 PNG 后发送前再核验实际字节数。
+    if (inputImages.length) {
+      const urls = inputImages.map((image) => image.dataUrl)
+      if (maskDraft) urls.push(maskDraft.maskDataUrl)
+      assertImageInputPayloadSize(urls.map((url) => {
+        const start = url.indexOf(';base64,')
+        if (start < 0) return 0
+        const padding = url.endsWith('==') ? 2 : url.endsWith('=') ? 1 : 0
+        return Math.floor((url.length - start - 8) * 3 / 4) - padding
+      }))
     }
 
     let quote: Awaited<ReturnType<typeof getImageModelQuote>>

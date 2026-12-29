@@ -83,7 +83,15 @@ async function prepareRetry(original: TaskRecord, partial: boolean, confirmedVer
     if (!isStorageScopeCurrent()) throw new Error('账号已切换，请刷新页面')
     let task = original
     if (partial) {
-      checkSource(task)
+      task = checkSource(task)
+      if (!confirmedVersion && task.cloudId && task.outputImages.length + (task.outputErrors?.length ?? 0) > task.params.n) {
+        const { refreshBatchOutputs } = await import('./serverLibrary')
+        task = checkSource(await refreshBatchOutputs(task))
+        if (!task.outputErrors?.length) {
+          showToast('云端已补齐原图，未新增扣费', 'success')
+          return
+        }
+      }
       const failed = task.outputErrors ?? []
       const slots = new Set(failed.map((item) => item.requestIndex))
       const n = task.params.n

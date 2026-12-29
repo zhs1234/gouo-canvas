@@ -50,6 +50,7 @@ beforeEach(() => {
     putTask: vi.fn(),
   }))
   vi.doMock('./gouoBackend', () => ({
+    backendRequest: vi.fn(),
     getLoadedTrashRetentionMs: () => retention,
     refreshBackendStatus: async () => {},
     GouoAssetMissingError: class extends Error {},
@@ -107,6 +108,40 @@ describe('server library', () => {
       client_image_ids: { output: ['local-b', 'local-d'], input: [] },
       client_image_positions: { output: [1, 3] },
     }))
+  })
+
+  it('keeps only the missing slot when a download failed but its original exists in the cloud', async () => {
+    const library = await import('./serverLibrary')
+    const errors = [{ requestIndex: 0, error: '下载失败' }, { requestIndex: 2, error: '已退款' }]
+    const links = [1, 0].map((position) => ({ ...cloudTask().assets[0], position, asset_id: String(position), asset: asset(String(position)) }))
+    pages.visible = [cloudTask({
+      params: { n: 3 }, assets: links,
+      result_meta: { outputErrors: errors, transparentOutput: true, transparentOutputImageIds: ['local-b'] },
+    })]
+    await library.startServerLibrary()
+    expect(state.tasks[0].outputImages).toEqual(['cloud-0~transparent', 'local-b'])
+    expect(assetMap.get('local-b')).toMatchObject({ cloudAssetId: '1' })
+    expect(state.tasks[0].outputErrors).toEqual([errors[1]])
+    pages.visible = [cloudTask({ updated_at: 11, params: { n: 3 }, assets: [...links, { ...links[0], position: 2, asset_id: '2' }] })]
+    await library.refreshServerLibrary()
+    expect(state.tasks[0].outputErrors).toBeUndefined()
+  })
+
+  it('refreshes a previously synced inconsistent batch by id without treating compact legacy positions as recovered', async () => {
+    const library = await import('./serverLibrary')
+    const backend = await import('./gouoBackend')
+    const errors = [{ requestIndex: 0, error: '已退款' }]
+    pages.visible = [cloudTask({ params: { n: 2 }, result_meta: { outputErrors: errors } })]
+    await library.startServerLibrary()
+    expect(state.tasks[0].outputErrors).toEqual(errors)
+    const original = state.tasks[0]
+    const cloud = cloudTask({ params: { n: 2 }, result_meta: { outputErrors: errors } })
+    cloud.assets.push({ ...cloud.assets[0], position: 1, asset_id: 'b' })
+    vi.mocked(backend.backendRequest).mockResolvedValueOnce(cloud)
+    const fresh = await library.refreshBatchOutputs(original)
+    expect(backend.backendRequest).toHaveBeenCalledWith('/api/gouo/tasks/cloud-1')
+    expect(fresh.outputErrors).toBeUndefined()
+    expect(fresh.outputImages).toHaveLength(2)
   })
 
   it('uploads the whole task when the server did not keep the generation', async () => {

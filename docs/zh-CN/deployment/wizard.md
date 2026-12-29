@@ -37,7 +37,15 @@ ssh -t -o ExitOnForwardFailure=yes -L 18760:127.0.0.1:18760 -L 13000:127.0.0.1:3
 ssh -N -L 13000:127.0.0.1:3000 -L 18080:127.0.0.1:8080 user@SERVER
 ```
 
+首次安装会将“设置 → 系统设置”中的服务器地址初始化为 `https://你的域名`，仅本机模式使用 `http://127.0.0.1:18080`。重启和重试会保留已保存的地址。域名安装会核对状态接口中的地址。已有站点、改域名或修改本地转发端口后，请在后台核对该地址，密码重置和支付回跳会用到它。
+
 在“光构运营”配置渠道、模型和价格。安装不包含付费渠道或真实支付测试。正式使用前核对注册开关、账号、计费、退款和备份，完成[上线检查](./checklist.md)。
+
+### 上传限制
+
+网关默认接受最大 128 MiB 的请求体，参考图、遮罩和表单内容共用这一额度。客户端为提示词和表单预留 256 KiB。单张参考图仍受 20 MiB 和后台单文件上限中较小值的限制。
+
+如需调整总量，设置 `GOUO_MAX_REQUEST_MIB` 为 2–512 的整数，单位 MiB。原生版在 `/etc/gouo/limits.env` 中单独写入该项，执行 `sudo systemctl restart gouo.service gouo-web.service`。Docker 版在 `/etc/gouo/app.env` 中设置，在安装目录执行 `sudo docker compose -p gouo --env-file /etc/gouo/app.env -f deploy/docker-compose.yml -f deploy/installer.yml up -d`。同步检查上游 CDN 或反向代理的请求体限制。刷新前台后生效。
 
 ## 3. 失败、重试和维护
 

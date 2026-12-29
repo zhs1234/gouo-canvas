@@ -287,7 +287,7 @@ server {
 
     root /var/www/gouo;
     index index.html;
-    client_max_body_size 32m;
+    client_max_body_size 128m;
 
     location /api/ {
         proxy_pass http://127.0.0.1:3000;
@@ -510,7 +510,7 @@ sudo -u gouo test -w /var/lib/gouo/assets
 
 ### 图片请求 413
 
-Nginx 的 `client_max_body_size` 必须至少为 32 MB。若前面还有 CDN 或负载均衡，也要同步提高请求体限制。
+Nginx 的 `client_max_body_size` 应与后端环境变量 `GOUO_MAX_REQUEST_MIB`（默认 128 MiB）一致。若前面还有 CDN 或负载均衡，也要同步调整请求体限制。
 
 ### 图片生成超时
 

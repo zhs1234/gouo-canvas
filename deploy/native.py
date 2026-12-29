@@ -141,6 +141,7 @@ DynamicUser=yes
 StateDirectory={name}
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/{name}
+EnvironmentFile=-/etc/gouo/limits.env
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes

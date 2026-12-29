@@ -149,7 +149,8 @@ def existing():
 def provision(config, password):
     # 独立目录原子落盘。重试时绝不轮换数据库密码、会话密钥或初始账号。
     domain = config['domain']
-    env = {'GOUO_INITIAL_ADMIN': config['admin'], 'SESSION_COOKIE_SECURE': 'true' if domain else 'false'}
+    env = {'GOUO_INITIAL_ADMIN': config['admin'], 'SESSION_COOKIE_SECURE': 'true' if domain else 'false',
+           'GOUO_INITIAL_SERVER_ADDRESS': 'https://' + domain if domain else 'http://127.0.0.1:18080'}
     keys = ['SESSION_SECRET', 'USER_TOKEN_SECRET']
     if config.get('engine') == 'native':
         env.update(native.environment())
@@ -206,9 +207,14 @@ def probe(port, path, domain=''):
         if response.status != 200:
             return False
         if path == '/api/status':
-            return json.loads(body).get('success') is True
+            status = json.loads(body)
+            if status.get('success') is not True:
+                return False
+            if domain and status.get('data', {}).get('server_address', '').rstrip('/') != 'https://' + domain:
+                raise ValueError('站点地址与域名不一致，请在管理后台检查服务器地址后重试')
+            return True
         return b'id="root"' in body and b'<script' in body
-    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+    except (OSError, http.client.HTTPException, json.JSONDecodeError, UnicodeError, AttributeError):
         return False
     finally:
         conn.close()

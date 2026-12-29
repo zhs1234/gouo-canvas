@@ -70,6 +70,16 @@ const sections = [
   { id: 'cloud', label: '云端作品库', hint: '管理作品同步、空间上限和回收站保留期限。' }
 ];
 
+function readSettings(response) {
+  const data = response?.data;
+  if (!data?.success) throw new Error(data?.message || '读取光构设置失败');
+  const values = data.data;
+  if (Object.keys(EMPTY).some((key) => typeof values?.[key] !== 'string') || !/^(?:[1-9]|[12]\d|30)$/.test(values.GouoTrashRetentionDays)) {
+    throw new Error('读取到的设置不完整，无法安全保存');
+  }
+  return values;
+}
+
 export default function GouoSettings() {
   const [section, setSection] = useState('create');
   const [saved, setSaved] = useState(EMPTY);
@@ -79,20 +89,21 @@ export default function GouoSettings() {
   const [agentModels, setAgentModels] = useState([]);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmShorten, setConfirmShorten] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [settings, catalog, site] = await Promise.all([
         API.get('/api/gouo/admin/settings'),
         API.get('/api/gouo/admin/models'),
         API.get('/api/status')
       ]);
-      if (!settings || !catalog || !site) return; // 请求失败时 API 拦截器已经提示过，不再重复
-      if (!settings.data.success) throw new Error(settings.data.message);
-      const next = { ...EMPTY, ...settings.data.data };
+      const next = readSettings(settings);
+      if (!catalog?.data?.success || !site?.data?.success) throw new Error('读取模型目录或站点状态失败');
       setSaved(next);
       setValues(next);
       setPackages(toPackageRows(next.GouoTopupPackages));
@@ -100,7 +111,7 @@ export default function GouoSettings() {
       setAgentModels(settings.data.agent_models || []);
       setStatus(site.data.data || null);
     } catch (error) {
-      showError(error.response?.data?.message || error.message || '读取光构设置失败');
+      setLoadError(error.response?.data?.message || error.message || '读取光构设置失败');
     } finally {
       setLoading(false);
     }
@@ -113,12 +124,12 @@ export default function GouoSettings() {
   // 缩短保留期会在下一次清理时彻底删除超期内容，无法恢复，保存前要确认
   const shortensTrash = 'GouoTrashRetentionDays' in changed && Number(values.GouoTrashRetentionDays) < Number(saved.GouoTrashRetentionDays);
   const save = async () => {
+    if (loading || loadError || saving || !Object.keys(changed).length) return;
     setSaving(true);
     try {
       const response = await API.put('/api/gouo/admin/settings', changed);
       if (!response) return; // 请求失败时 API 拦截器已经提示过，不再重复
-      if (!response.data.success) throw new Error(response.data.message);
-      const next = { ...EMPTY, ...response.data.data };
+      const next = readSettings(response);
       setSaved(next);
       setValues(next);
       setPackages(toPackageRows(next.GouoTopupPackages));
@@ -177,6 +188,15 @@ export default function GouoSettings() {
       </Typography>
     </Box>
   );
+
+  if (loading) return <Typography role="status">正在加载光构设置…</Typography>;
+  if (loadError) {
+    return (
+      <Alert severity="error" action={<Button color="inherit" onClick={load}>重新加载</Button>}>
+        {loadError}。请重新加载后再编辑。
+      </Alert>
+    );
+  }
 
   return (
     <Box sx={{ mt: 2, mx: 'auto', maxWidth: 1024, minWidth: 0 }}>
@@ -495,7 +515,7 @@ export default function GouoSettings() {
                   label="单文件上传上限（MB）"
                   {...sizeField('GouoAssetMaxFileBytes', 1024 ** 2)}
                   inputProps={{ min: 1, max: 100, step: 1 }}
-                  helperText="参考图、遮罩等单个上传文件的上限，1–100 MB。调高时同步调整 Nginx 的 client_max_body_size（部署模板为 32 MB）和 CDN 限制。"
+                  helperText="参考图、遮罩等单个上传文件的上限，1–100 MB。多张参考图与遮罩还受网关请求总量限制（默认 128 MiB）。调高时请同时检查网关和 CDN 限制。"
                 />
                 <TextField
                   label="回收站保留天数"
@@ -514,7 +534,7 @@ export default function GouoSettings() {
         sx={{ position: 'sticky', bottom: 12, zIndex: 2, mt: 2, p: 1.5, borderRadius: 2.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}
       >
         <Typography variant="body2" role="status" color={Object.keys(changed).length ? 'warning.main' : 'text.secondary'}>
-          {loading ? '正在加载…' : Object.keys(changed).length ? `有 ${Object.keys(changed).length} 项修改未保存` : '暂无修改'}
+          {Object.keys(changed).length ? `有 ${Object.keys(changed).length} 项修改未保存` : '暂无修改'}
         </Typography>
         <Button
           variant="contained"

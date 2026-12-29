@@ -239,7 +239,7 @@ async function callImagesSingle(opts: CallApiOptions, relay: Relay): Promise<Cal
         assertMaskEditFileSize('遮罩主图文件', imageBlobs[0]?.size ?? 0)
         assertMaskEditFileSize('遮罩文件', maskBlob.size)
       }
-      assertImageInputPayloadSize(imageBlobs.reduce((sum, blob) => sum + blob.size, 0) + (maskBlob?.size ?? 0))
+      assertImageInputPayloadSize([...imageBlobs.map((blob) => blob.size), maskBlob?.size ?? 0])
       for (const [i, blob] of imageBlobs.entries()) formData.append('image[]', blob, `input-${i + 1}.${blob.type.split('/')[1] || 'png'}`)
       if (maskBlob) formData.append('mask', maskBlob, 'mask.png')
 
@@ -268,6 +268,7 @@ async function callImagesSingle(opts: CallApiOptions, relay: Relay): Promise<Cal
       })
     }
 
+    if (response.status === 413) throw new Error('图片超过上传限制，请压缩图片或减少参考图数量后重试')
     if (!response.ok) throw new Error(await getApiErrorMessage(response))
     return await parseImagesResponse(await response.json() as ImageApiResponse, mime, controller.signal)
   } catch (err) {

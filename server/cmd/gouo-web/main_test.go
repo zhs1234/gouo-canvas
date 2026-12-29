@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +22,10 @@ func TestNativeGateway(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, root.Close()) })
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Seen-Host", r.Host)
 		w.Header().Set("Seen-Proto", r.Header.Get("X-Forwarded-Proto"))
 		_, _ = w.Write([]byte(r.URL.RequestURI()))
@@ -27,7 +33,29 @@ func TestNativeGateway(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	target, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
+	t.Setenv("GOUO_MAX_REQUEST_MIB", "")
 	handler := publicSite(root, target)
+	for _, test := range []struct {
+		limit string
+		size  int64
+		code  int
+	}{
+		{"", 34 << 20, http.StatusOK},
+		{"", 128<<20 + 1, http.StatusRequestEntityTooLarge},
+		{"2", 2 << 20, http.StatusOK},
+		{"48", 48<<20 + 1, http.StatusRequestEntityTooLarge},
+		{"invalid", 128<<20 + 1, http.StatusRequestEntityTooLarge},
+	} {
+		t.Setenv("GOUO_MAX_REQUEST_MIB", test.limit)
+		req := httptest.NewRequest(http.MethodPost, "/v1/images/edits", nil)
+		if test.code == http.StatusOK {
+			req.Body = io.NopCloser(bytes.NewReader(make([]byte, test.size)))
+		}
+		req.ContentLength = test.size
+		out := httptest.NewRecorder()
+		publicSite(root, target).ServeHTTP(out, req)
+		require.Equal(t, test.code, out.Code)
+	}
 	for _, test := range []struct {
 		path string
 		code int

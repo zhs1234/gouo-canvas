@@ -39,6 +39,7 @@ def test(backend, gateway, site):
         env = {k: v for k, v in os.environ.items() if k.upper() in
                ('PATH', 'SYSTEMROOT', 'TEMP', 'TMP', 'WINDIR', 'LANG')}
         env.update(GOUO_LISTEN_HOST='127.0.0.1', GOUO_INITIAL_ADMIN=username,
+                   GOUO_INITIAL_SERVER_ADDRESS='https://canvas.example.com', GOUO_MAX_REQUEST_MIB='64',
                    GOUO_INITIAL_ROOT_PASSWORD_FILE=str(secret), PORT=str(api),
                    SQLITE_PATH=str(directory / 'gouo.db'), SQL_MAX_OPEN_CONNS='5',
                    GOUO_ASSET_DIR=str(directory / 'assets'), USER_TOKEN_SECRET=secrets.token_hex(32),
@@ -59,6 +60,8 @@ def test(backend, gateway, site):
                         try:
                             status, body = request(public, '/api/status')
                             if status == 200 and json.loads(body)['success']:
+                                assert json.loads(body)['data']['server_address'] == 'https://canvas.example.com'
+                                assert json.loads(body)['data']['gouo_max_request_bytes'] == 64 * 1024 ** 2
                                 break
                         except OSError:
                             pass

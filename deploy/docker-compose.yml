@@ -1,5 +1,7 @@
 services:
   web:
+    environment:
+      GOUO_MAX_REQUEST_MIB: ${GOUO_MAX_REQUEST_MIB:-128}
     build:
       context: ..
       dockerfile: Dockerfile
@@ -29,6 +31,7 @@ services:
       GOUO_ASSET_DIR: ${GOUO_ASSET_DIR:-/data/gouo-assets}
       GOUO_ASSET_USER_QUOTA_BYTES: ${GOUO_ASSET_USER_QUOTA_BYTES:-2147483648}
       GOUO_ASSET_MAX_FILE_BYTES: ${GOUO_ASSET_MAX_FILE_BYTES:-26214400}
+      GOUO_MAX_REQUEST_MIB: ${GOUO_MAX_REQUEST_MIB:-128}
       GOUO_ASSET_MAX_TASK_FILES: ${GOUO_ASSET_MAX_TASK_FILES:-32}
       TZ: Asia/Shanghai
     volumes:

@@ -1,5 +1,6 @@
 import type { TaskParams } from '../types'
 import { blobToDataUrl } from './dataUrl'
+import { getImagePayloadLimit, getMaxUploadBytes } from './gouoBackend'
 
 export const MIME_MAP: Record<string, string> = {
   png: 'image/png',
@@ -8,7 +9,6 @@ export const MIME_MAP: Record<string, string> = {
 }
 
 const MAX_MASK_EDIT_FILE_BYTES = 50 * 1024 * 1024
-const MAX_IMAGE_INPUT_PAYLOAD_BYTES = 512 * 1024 * 1024
 
 export interface CallApiOptions {
   model: string
@@ -65,8 +65,10 @@ function assertMaxBytes(label: string, bytes: number, maxBytes: number) {
   }
 }
 
-export function assertImageInputPayloadSize(bytes: number) {
-  assertMaxBytes('图像输入有效负载总大小', bytes, MAX_IMAGE_INPUT_PAYLOAD_BYTES)
+export function assertImageInputPayloadSize(sizes: number[]) {
+  const max = getMaxUploadBytes()
+  for (const size of sizes) assertMaxBytes('单张图片或遮罩', size, max)
+  assertMaxBytes('参考图和遮罩合计', sizes.reduce((sum, size) => sum + size, 0), getImagePayloadLimit())
 }
 
 export function assertMaskEditFileSize(label: string, bytes: number) {

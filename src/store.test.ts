@@ -41,6 +41,7 @@ vi.mock('./lib/db', () => {
     getAllImageIds: async () => [...images.keys()],
     getAllImages: async () => [...images.values()],
     getCloudAssetMapItem: async () => undefined,
+    putCloudAssetMapItem: vi.fn(),
     putImage: async (image: StoredImage) => {
       images.set(image.id, image)
       return image.id
@@ -94,6 +95,9 @@ vi.mock('./lib/transparentImage', async (importOriginal) => ({
 import { clearImages, clearTasks, getAllTasks, getImage, importTaskData, putImage, putTask as putDbTask } from './lib/db'
 import { buildTransparentPrompt, removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { refreshBackendStatus } from './lib/gouoBackend'
+import { serverLibraryGate } from './lib/serverLibraryGate'
+// 与 App 启动顺序一致，避免前一条用例的异步同步仍在加载作品库。
+import './lib/serverLibrary'
 import { clearFailedTasks, deleteFavoriteCollection, editOutputs, getErrorToastMessage, getPersistedState, importData, initStore, markInterruptedOpenAIRunningTasks, retryFailedImages, retryTask, reuseConfig, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, toggleTaskFavorite, useStore } from './store'
 
 const imageA = { id: 'image-a', dataUrl: 'data:image/png;base64,a' }
@@ -116,8 +120,9 @@ describe('product model task snapshots', () => {
   beforeEach(async () => {
     await clearTasks()
     await mockBackend()
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi, readBatchOutput } = await import('./lib/api')
     vi.mocked(callImageApi).mockClear()
+    vi.mocked(readBatchOutput).mockReset()
     useStore.setState({
       settings: normalizeSettings({ model: 'image-a', gouoPriceVersion: 'quote-a', gouoModelSelected: true }),
       tasks: [], prompt: '图片', params: { ...DEFAULT_PARAMS }, inputImages: [], maskDraft: null,
@@ -127,6 +132,18 @@ describe('product model task snapshots', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('rejects oversized combined references before creating a task and keeps the draft', async () => {
+    const backend = await import('./lib/gouoBackend')
+    vi.spyOn(backend, 'getImagePayloadLimit').mockReturnValue(5)
+    const inputImages = [imageA, imageB].map((img) => ({ ...img, dataUrl: 'data:image/png;base64,AQID' }))
+    useStore.setState({ inputImages })
+    await submitTask()
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('参考图和遮罩合计'), 'error')
+    expect(useStore.getState().inputImages).toEqual(inputImages)
+    expect(await getAllTasks()).toEqual([])
+    expect((await import('./lib/api')).callImageApi).not.toHaveBeenCalled()
   })
 
   it('stores and sends the selected model and quote even after the picker changes', async () => {
@@ -328,6 +345,29 @@ describe('product model task snapshots', () => {
   }
 
   const dialog = () => vi.mocked(useStore.getState().setConfirmDialog).mock.calls.slice(-1)[0]?.[0]
+
+  it('rechecks a stale cloud batch and quotes only the remaining refunded position', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    const backend = await import('./lib/gouoBackend')
+    const original = { ...batch([1, 2], ['a', 'b', 'd']), cloudId: 'cloud-id' }
+    useStore.setState({ tasks: [original] })
+    vi.spyOn(backend, 'backendRequest').mockResolvedValueOnce({
+      id: original.cloudId, client_task_id: original.id, status: 'done', model: original.apiModel,
+      params: original.params, prompt: original.prompt, result_meta: { requestId: 'original', outputErrors: original.outputErrors },
+      assets: [0, 1, 3].map((position) => ({ role: 'output', position, asset_id: String(position), asset: { id: String(position) } })),
+    })
+    vi.mocked(readBatchOutput).mockResolvedValueOnce(null)
+    serverLibraryGate.enabled = true
+    try {
+      await retryFailedImages(original)
+      expect(readBatchOutput).toHaveBeenCalledTimes(1)
+      expect(readBatchOutput).toHaveBeenCalledWith('original:2', original.params.output_format)
+      expect(dialog()?.message).toContain('仅补第 3 张')
+      expect(callImageApi).not.toHaveBeenCalled()
+    } finally {
+      serverLibraryGate.enabled = false
+    }
+  })
 
   it('charges only for the refunded slot once, even on double click', async () => {
     const { callImageApi, readBatchOutput } = await import('./lib/api')

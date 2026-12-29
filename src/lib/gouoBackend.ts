@@ -206,6 +206,7 @@ export interface GouoBackendStatus {
   gouo_max_images?: number
   gouo_trash_retention_days?: number
   gouo_max_upload_bytes?: number
+  gouo_max_request_bytes?: number
   gouo_allow_low_moderation?: boolean
   // 余额低于这么多积分时顶栏标出余额不足，0 表示只在用尽时标出
   gouo_balance_remind_points?: number
@@ -422,6 +423,13 @@ export function getLoadedTrashRetentionMs() {
 export function getMaxUploadBytes() {
   const bytes = cachedStatus?.gouo_max_upload_bytes
   return typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 1024 * 1024 ? bytes : 25 * 1024 * 1024
+}
+
+// 为最多 32000 字的提示词、表单字段及 multipart 边界留出空间。旧网关默认只接收 32 MiB。
+export function getImagePayloadLimit(status = cachedStatus) {
+  const bytes = status?.gouo_max_request_bytes
+  const max = typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 2 * 1024 ** 2 ? bytes : 32 * 1024 ** 2
+  return max - 256 * 1024
 }
 
 // 界面提示用的保留天数，未加载时按默认 3 天

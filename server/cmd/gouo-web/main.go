@@ -15,9 +15,12 @@ import (
 	"time"
 
 	"golang.org/x/crypto/acme/autocert"
+
+	"one-api/common/uploadlimit"
 )
 
 func publicSite(root *os.Root, backend *url.URL) http.Handler {
+	maxBytes := uploadlimit.RequestBytes()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(backend)
@@ -33,11 +36,11 @@ func publicSite(root *os.Root, backend *url.URL) http.Handler {
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		p := r.URL.Path
 		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/v1/") {
-			if r.ContentLength > 32<<20 {
+			if r.ContentLength > maxBytes {
 				http.Error(w, "上传文件过大", http.StatusRequestEntityTooLarge)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+			r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 			proxy.ServeHTTP(w, r)
 			return
 		}

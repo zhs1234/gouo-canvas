@@ -44,3 +44,30 @@ func TestInitialRootSecret(t *testing.T) {
 	require.Equal(t, config.RoleRootUser, users[0].Role)
 	require.True(t, common.ValidatePasswordAndHash(password, users[0].Password))
 }
+
+func TestInitialServerAddress(t *testing.T) {
+	old := DB
+	t.Cleanup(func() { DB = old })
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	DB = db
+	require.NoError(t, db.AutoMigrate(&Option{}))
+	t.Setenv("GOUO_INITIAL_SERVER_ADDRESS", "")
+	require.NoError(t, initServerAddress())
+	t.Setenv("GOUO_INITIAL_SERVER_ADDRESS", "https://example.org/path")
+	require.Error(t, initServerAddress())
+	t.Setenv("GOUO_INITIAL_SERVER_ADDRESS", "https://canvas.example.org/")
+	require.NoError(t, initServerAddress())
+	option, err := GetOption("ServerAddress")
+	require.NoError(t, err)
+	require.Equal(t, "https://canvas.example.org", option.Value)
+	option.Value = "https://changed.example.org"
+	require.NoError(t, db.Save(&option).Error)
+	require.NoError(t, initServerAddress())
+	option, err = GetOption("ServerAddress")
+	require.NoError(t, err)
+	require.Equal(t, "https://changed.example.org", option.Value)
+}

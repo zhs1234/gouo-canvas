@@ -8,6 +8,7 @@ import (
 	"one-api/common/config"
 	"one-api/common/stmp"
 	"one-api/common/telegram"
+	"one-api/common/uploadlimit"
 	"one-api/model"
 	"strings"
 	"unicode/utf8"
@@ -47,6 +48,7 @@ func GetStatus(c *gin.Context) {
 			"gouo_balance_remind_points": config.GouoBalanceRemindPoints,
 			"gouo_trash_retention_days":  config.GouoTrashRetentionDays,
 			"gouo_max_upload_bytes":      config.GouoAssetMaxFileBytes,
+			"gouo_max_request_bytes":     uploadlimit.RequestBytes(),
 			"register_enabled":           config.RegisterEnabled && config.PasswordRegisterEnabled,
 			"password_login":             config.PasswordLoginEnabled,
 			"github_oauth":               config.GitHubOAuthEnabled,

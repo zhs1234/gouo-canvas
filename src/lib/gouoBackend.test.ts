@@ -15,6 +15,20 @@ afterEach(() => {
 })
 
 describe('gouoBackend', () => {
+  it('reserves room for multipart fields and respects custom and legacy gateways', async () => {
+    const { getImagePayloadLimit } = await import('./gouoBackend')
+    const mib = 1024 ** 2
+    expect(getImagePayloadLimit(null)).toBe(32 * mib - 256 * 1024)
+    expect(getImagePayloadLimit({ gouo_max_request_bytes: 64 * mib })).toBe(64 * mib - 256 * 1024)
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ success: true, data: { gouo_max_request_bytes: 128 * mib } })))
+    const { refreshBackendStatus } = await import('./gouoBackend')
+    await refreshBackendStatus()
+    const { assertImageInputPayloadSize } = await import('./imageApiShared')
+    expect(() => assertImageInputPayloadSize([17 * mib, 17 * mib])).not.toThrow()
+    expect(() => assertImageInputPayloadSize([26 * mib])).toThrow('单张')
+    expect(() => assertImageInputPayloadSize(Array(8).fill(16 * mib))).toThrow('合计')
+  })
+
   it('keeps skills disabled until backend status has loaded', async () => {
     const { isSkillsEnabled } = await import('./gouoBackend')
     expect(isSkillsEnabled()).toBe(false)

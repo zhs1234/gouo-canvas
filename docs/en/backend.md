@@ -91,7 +91,7 @@ Under **光构运营** (Gouo operations), open users, Gouo models, channels, ima
   - With import off, the client hides the import controls. This switch is enforced in the client only.
   - GitHub import reads public repositories directly from the browser. Administrators can always use it; the third switch opens it to all users.
   - Imported skills are stored as `skill` documents under `/api/gouo/skills`. Like canvases and conversations, they count toward user storage and are purged after the recycle-bin retention period once deleted.
-- **云端作品库** (cloud library): the on/off switch, default per-user storage (GB), per-file upload limit (1–100 MB), and recycle-bin retention (1–30 days); see [section 5](#5-cloud-library). When raising the upload limit, also raise Nginx `client_max_body_size` (32 MB in the deployment templates) and any CDN limit.
+- **云端作品库** (cloud library): the on/off switch, default per-user storage (GB), per-file upload limit (1–100 MB), and recycle-bin retention (1–30 days); see [section 5](#5-cloud-library). Check the total request limit `GOUO_MAX_REQUEST_MIB` (128 MiB by default) and any proxy or CDN limits when increasing the per-file limit.
 
 The bottom of the page shows whether registration and password sign-in are open. Change them under Settings → System (root only); the client follows them: with registration closed, **免费注册** shows "registration is not open" and the sign-in page hides its registration link; with password sign-in closed, the sign-in page says sign-in is paused.
 

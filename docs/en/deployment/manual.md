@@ -285,7 +285,7 @@ server {
 
     root /var/www/gouo;
     index index.html;
-    client_max_body_size 32m;
+    client_max_body_size 128m;
 
     location /api/ {
         proxy_pass http://127.0.0.1:3000;
@@ -508,7 +508,7 @@ Confirm that Nginx has the `/api/` proxy and that `VITE_GOUO_BACKEND_URL` was em
 
 ### Upload returns 413
 
-Set `client_max_body_size` to at least 32 MiB and raise the limit in every CDN or load balancer in front of Nginx.
+Match `client_max_body_size` to the backend environment variable `GOUO_MAX_REQUEST_MIB` (128 MiB by default) and align the limits of any CDN or load balancer in front of Nginx.
 
 ### Image generation times out
 
