@@ -406,6 +406,7 @@ func TestGouoTopupOrdersAndCallback(t *testing.T) {
 	require.NoError(t, db.Where("user_id = ? AND type = ?", 1, model.LogTypeTopup).Find(&logs).Error)
 	require.Len(t, logs, 1)
 	require.Contains(t, logs[0].Content, "3150 积分")
+	require.Equal(t, tradeNo, logs[0].Metadata.Data()["trade_no"])
 	require.Equal(t, "success", list("1", "?trade_no="+tradeNo)[0].(map[string]any)["status"])
 	quota, err = model.GetUserQuota(2)
 	require.NoError(t, err)

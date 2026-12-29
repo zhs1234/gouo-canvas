@@ -81,7 +81,7 @@ func TestPaymentCallbackAtomicCreditAndReplay(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, model.OrderStatusPending, order.Status)
 	}
-	_, _, err = model.CompletePaidOrder("order-1", "gateway-trade-1", 1, "1.00", model.CurrencyTypeUSD)
+	_, _, err = model.CompletePaidOrder("order-1", "gateway-trade-1", 1, "1.00", model.CurrencyTypeUSD, "127.0.0.1")
 	require.Error(t, err)
 
 	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("fail-payment-credit", func(tx *gorm.DB) {
@@ -99,6 +99,21 @@ func TestPaymentCallbackAtomicCreditAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, quota)
 	require.NoError(t, db.Callback().Update().Remove("fail-payment-credit"))
+
+	// 账本不可写时不能提前向网关确认，重发通知仍有机会完整入账。
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail-payment-log", func(tx *gorm.DB) {
+		if tx.Statement.Table == "logs" {
+			tx.AddError(errors.New("simulated log failure"))
+		}
+	}))
+	require.Equal(t, http.StatusInternalServerError, callback("epay-1", "1.00", "").Code)
+	order, err = model.GetOrderByTradeNo("order-1")
+	require.NoError(t, err)
+	require.Equal(t, model.OrderStatusPending, order.Status)
+	quota, err = model.GetUserQuota(1)
+	require.NoError(t, err)
+	require.Zero(t, quota)
+	require.NoError(t, db.Callback().Create().Remove("fail-payment-log"))
 
 	// 不依赖进程内锁，20 个并发通知也只能到账一次，且批量模式不能延迟入账。
 	var wg sync.WaitGroup
@@ -121,12 +136,12 @@ func TestPaymentCallbackAtomicCreditAndReplay(t *testing.T) {
 	var logs int64
 	require.NoError(t, db.Model(&model.Log{}).Count(&logs).Error)
 	require.EqualValues(t, 1, logs)
-	_, _, err = model.CompletePaidOrder("order-1", "different-transaction", 1, "1", model.CurrencyTypeCNY)
+	_, _, err = model.CompletePaidOrder("order-1", "different-transaction", 1, "1", model.CurrencyTypeCNY, "127.0.0.1")
 	require.Error(t, err)
 
 	// 迟到的真实付款不能因为本地定时关闭订单而丢失。
 	require.NoError(t, db.Create(&model.Order{UserId: 1, GatewayId: 1, TradeNo: "late", Quota: 100, OrderAmount: 1, OrderCurrency: model.CurrencyTypeCNY, Status: model.OrderStatusClosed}).Error)
-	_, credited, err := model.CompletePaidOrder("late", "late-transaction", 1, "1", model.CurrencyTypeCNY)
+	_, credited, err := model.CompletePaidOrder("late", "late-transaction", 1, "1", model.CurrencyTypeCNY, "127.0.0.1")
 	require.NoError(t, err)
 	require.True(t, credited)
 

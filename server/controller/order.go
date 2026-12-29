@@ -133,7 +133,7 @@ func PaymentCallback(c *gin.Context) {
 		paymentService.AcknowledgeCallback(c)
 		return
 	}
-	order, credited, err := model.CompletePaidOrder(payNotify.TradeNo, payNotify.GatewayNo, paymentService.Payment.ID, payNotify.Amount, payNotify.Currency)
+	order, credited, err := model.CompletePaidOrder(payNotify.TradeNo, payNotify.GatewayNo, paymentService.Payment.ID, payNotify.Amount, payNotify.Currency, c.ClientIP())
 	// 不属于本网关的订单（同一 Stripe 账户下其他网关或其他业务的付款）确认收到即可，返回错误会让网关反复重试并可能停用回调地址
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		logger.SysLog(fmt.Sprintf("payment callback for unknown order ignored, gateway: %d, trade_no: %s", paymentService.Payment.ID, payNotify.TradeNo))
@@ -156,8 +156,6 @@ func PaymentCallback(c *gin.Context) {
 	if err != nil {
 		logger.SysError(fmt.Sprintf("failed to check and upgrade user group, trade_no: %s, error: %s", payNotify.TradeNo, err.Error()))
 	}
-
-	model.RecordQuotaLog(order.UserId, model.LogTypeTopup, order.Quota, c.ClientIP(), fmt.Sprintf("在线充值成功，充值 %s，支付金额：%.2f %s", common.LogQuota(order.Quota), order.OrderAmount, order.OrderCurrency))
 
 }
 

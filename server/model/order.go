@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"one-api/common"
 	"one-api/common/config"
 	"one-api/common/logger"
 	"one-api/common/redis"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shopspring/decimal"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -71,7 +73,7 @@ func (o *Order) Update() error {
 }
 
 // 订单状态与到账一起提交；条件更新同时负责跨实例的回调幂等。
-func CompletePaidOrder(tradeNo, gatewayNo string, gatewayID int, amount string, currency CurrencyType) (*Order, bool, error) {
+func CompletePaidOrder(tradeNo, gatewayNo string, gatewayID int, amount string, currency CurrencyType, sourceIP string) (*Order, bool, error) {
 	if len(amount) > 16 || strings.ContainsAny(amount, "eE") {
 		return nil, false, errors.New("支付金额格式无效")
 	}
@@ -107,6 +109,24 @@ func CompletePaidOrder(tradeNo, gatewayNo string, gatewayID int, amount string, 
 		}
 		if res.RowsAffected != 1 {
 			return errors.New("充值用户不存在或余额超出范围")
+		}
+		// 网关只能在订单、余额与充值流水一起提交之后收到成功响应。
+		var user User
+		if err := tx.Select("username").First(&user, order.UserId).Error; err != nil {
+			return fmt.Errorf("读取充值用户失败: %v", err)
+		}
+		label := common.LogQuota(order.Quota)
+		if order.Points > 0 {
+			label = fmt.Sprintf("%d 积分", order.Points)
+		}
+		entry := Log{
+			UserId: order.UserId, Username: user.Username, Quota: order.Quota,
+			Type: LogTypeTopup, CreatedAt: time.Now().Unix(), SourceIp: sourceIP,
+			Content:  fmt.Sprintf("在线充值成功，充值 %s，支付金额：%.2f %s", label, order.OrderAmount, order.OrderCurrency),
+			Metadata: datatypes.NewJSONType(map[string]any{"trade_no": order.TradeNo, "gateway_id": gatewayID, "points": order.Points}),
+		}
+		if err := tx.Create(&entry).Error; err != nil {
+			return fmt.Errorf("写入充值流水失败: %v", err)
 		}
 		credited = true
 		return nil
