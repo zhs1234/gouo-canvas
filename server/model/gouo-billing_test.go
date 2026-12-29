@@ -162,7 +162,12 @@ func TestGouoBillingDurableRecoveryAndAtomicFinalization(t *testing.T) {
 }
 
 func TestPartialImageSettlementIsAtomic(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "partial.db")+"?_busy_timeout=5000&_journal_mode=WAL"), &gorm.Config{})
+	dialector := gorm.Dialector(sqlite.Open(filepath.Join(t.TempDir(), "partial.db") + "?_busy_timeout=5000&_journal_mode=WAL"))
+	// 固定编号的测试数据只在独立空库运行。
+	if dsn := os.Getenv("GOUO_SETTLEMENT_TEST_MYSQL_DSN"); dsn != "" {
+		dialector = mysql.Open(dsn)
+	}
+	db, err := gorm.Open(dialector, &gorm.Config{})
 	require.NoError(t, err)
 	conn, err := db.DB()
 	require.NoError(t, err)
@@ -216,8 +221,10 @@ func TestPartialImageSettlementIsAtomic(t *testing.T) {
 	}
 	check(GouoChargeSettled, 60, 60)
 	var logs []Log
-	require.NoError(t, db.Find(&logs).Error)
+	require.NoError(t, db.Preload("Channel").Find(&logs).Error)
 	require.Len(t, logs, 1)
+	require.NotNil(t, logs[0].Channel)
+	require.Equal(t, "partial", logs[0].Channel.Name)
 	require.Equal(t, 60, logs[0].Quota)
 	require.EqualValues(t, 80, logs[0].Metadata.Data()["reserved_quota"])
 	require.EqualValues(t, 20, logs[0].Metadata.Data()["refunded_quota"])

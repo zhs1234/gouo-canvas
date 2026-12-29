@@ -156,7 +156,6 @@ func PaymentCallback(c *gin.Context) {
 	if err != nil {
 		logger.SysError(fmt.Sprintf("failed to check and upgrade user group, trade_no: %s, error: %s", payNotify.TradeNo, err.Error()))
 	}
-
 }
 
 func CheckOrderStatus(c *gin.Context) {

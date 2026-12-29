@@ -29,7 +29,8 @@ type Log struct {
 	SourceIp         string                             `json:"source_ip" gorm:"default:''"`
 	Metadata         datatypes.JSONType[map[string]any] `json:"metadata" gorm:"type:json"`
 
-	Channel *Channel `json:"channel" gorm:"foreignKey:Id;references:ChannelId"`
+	// 充值流水没有渠道，历史日志也要允许渠道下线。仅供查询关联，不创建数据库外键。
+	Channel *Channel `json:"channel" gorm:"foreignKey:ChannelId;references:Id;-:migration"`
 }
 
 const (

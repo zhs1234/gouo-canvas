@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/stripe/stripe-go/v80"
 	"github.com/stripe/stripe-go/v80/webhook"
 	"go.uber.org/zap"
+	"gorm.io/driver/mysql"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -38,11 +40,17 @@ func TestPaymentCallbackAtomicCreditAndReplay(t *testing.T) {
 		model.DB, config.RedisEnabled, config.BatchUpdateEnabled, logger.Logger = oldDB, oldRedis, oldBatch, oldLogger
 	})
 	config.RedisEnabled, config.BatchUpdateEnabled, logger.Logger = false, true, zap.NewNop()
-	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/payment.db"), &gorm.Config{})
+	dialector := gorm.Dialector(sqlite.Open(t.TempDir() + "/payment.db"))
+	if dsn := os.Getenv("GOUO_PAYMENT_TEST_MYSQL_DSN"); dsn != "" {
+		dialector = mysql.Open(dsn)
+	}
+	db, err := gorm.Open(dialector, &gorm.Config{})
 	require.NoError(t, err)
 	conn, err := db.DB()
 	require.NoError(t, err)
-	conn.SetMaxOpenConns(1)
+	if dialector.Name() == "sqlite" {
+		conn.SetMaxOpenConns(1)
+	}
 	t.Cleanup(func() { conn.Close() })
 	model.DB = db
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Order{}, &model.Payment{}, &model.Log{}, &model.UserGroup{}))
