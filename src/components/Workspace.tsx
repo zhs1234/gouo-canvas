@@ -1,10 +1,10 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Bot, Frame, Wallet } from 'lucide-react'
+import { Bot, Frame, ImagePlus, Wallet } from 'lucide-react'
 import { BRAND } from '../config/brand'
 import { editOutputs, reuseConfig, useStore } from '../store'
 import { getAllAgentConversations, getAllCanvasProjects } from '../lib/db'
-import { INSPIRATION_TEMPLATES } from '../lib/inspirationTemplates'
+import CreationGallery from './CreationGallery'
 import { appendPrompt } from '../lib/inputValidation'
 import { requestUserCenter } from '../lib/userGuidance'
 import { useThemeStore } from '../lib/canvas/uiStore'
@@ -34,7 +34,7 @@ function useCreationFeatures() {
   const status = useBackendStatus()
   const canvasEnabled = canvasBuildEnabled && status?.gouo_canvas_enabled !== false
   const agentEnabled = agentBuildEnabled && status?.gouo_agent_enabled !== false
-  const creationModes = [{ id: 'agent', label: 'Agent', enabled: agentEnabled }, { id: 'generate', label: '生成图片', enabled: true }, { id: 'canvas', label: '画布', enabled: canvasEnabled }].filter((item) => item.enabled)
+  const creationModes = [{ id: 'agent', label: 'Agent', icon: Bot, enabled: agentEnabled }, { id: 'generate', label: '生成图片', icon: ImagePlus, enabled: true }, { id: 'canvas', label: '画布', icon: Frame, enabled: canvasEnabled }].filter((item) => item.enabled)
   return { canvasEnabled, agentEnabled, creationModes }
 }
 const NOTICE_DISMISSED_KEY = 'gouo-canvas.notice-dismissed'
@@ -89,7 +89,6 @@ function GenerateWorkspace({ mode, setMode }: { mode: string; setMode: (mode: st
   const location = useLocation()
   const prompt = useStore((s) => s.prompt)
   const setPrompt = useStore((s) => s.setPrompt)
-  const [category, setCategory] = useState('精选')
   const [projectId, setProjectId] = useState<string>()
   const [agentProjectId, setAgentProjectId] = useState<string>()
   const [conversationId, setConversationId] = useState<string>()
@@ -115,7 +114,6 @@ function GenerateWorkspace({ mode, setMode }: { mode: string; setMode: (mode: st
       useStore.getState().showToast('无法打开画布会话，请重试', 'error')
     }
   }
-  const templates = INSPIRATION_TEMPLATES.filter((item) => category === '精选' || item.tags.some((tag) => tag.includes(category)) || item.category.includes(category))
   // 与灵感库一致：已有提示词时让用户选择追加还是替换，避免覆盖写好的内容
   const applyTemplate = (text: string) => {
     if (prompt.trim() && prompt !== text) {
@@ -133,8 +131,8 @@ function GenerateWorkspace({ mode, setMode }: { mode: string; setMode: (mode: st
   }
   return <main data-home-main className="generate-workspace">
     <section className="creation-hero" aria-labelledby="creation-heading">
-      <h1 id="creation-heading">天马行空，尽情创作</h1>
-      <div className="workspace-modes" role="tablist" aria-label="创作方式">
+      <h1 id="creation-heading">今天想创作<span>什么？</span></h1>
+      <div className="workspace-modes" style={{ width: creationModes.length * 126 }} role="tablist" aria-label="创作方式">
         <span className="workspace-mode-indicator" aria-hidden="true" style={{ width: `calc((100% - 6px) / ${creationModes.length})`, transform: `translateX(${creationModes.findIndex((item) => item.id === mode) * 100}%)` }} />
         {creationModes.map((item, index) => <button key={item.id} type="button" role="tab" id={`mode-${item.id}`} aria-selected={mode === item.id} aria-controls={`panel-${item.id}`} tabIndex={mode === item.id ? 0 : -1} onClick={() => setMode(item.id)} onKeyDown={(event) => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -142,29 +140,20 @@ function GenerateWorkspace({ mode, setMode }: { mode: string; setMode: (mode: st
           const next = event.key === 'Home' ? 0 : event.key === 'End' ? creationModes.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + creationModes.length) % creationModes.length
           setMode(creationModes[next].id)
           document.getElementById(`mode-${creationModes[next].id}`)?.focus()
-        }}>{item.label}</button>)}
+        }}><item.icon size={17} strokeWidth={1.8} aria-hidden="true" />{item.label}</button>)}
       </div>
     </section>
     {creationModes.map((item) => <div key={item.id} id={`panel-${item.id}`} role="tabpanel" aria-labelledby={`mode-${item.id}`} hidden={mode !== item.id} className={`workspace-mode-panel workspace-panel-${item.id}`}>
       {mode === item.id && <Suspense fallback={<PageSkeleton />}>
         {item.id === 'generate' && <>
           <div className="creation-composer">
-            <div className="creation-input"><div className="composer-heading"><SparklesIcon className="h-4 w-4" /> 生成图片<span>从一个想法开始</span></div><InputBar inline /></div>
-            <div className="prompt-shortcuts">{INSPIRATION_TEMPLATES.slice(0, 6).map((item) => <button key={item.id} onClick={() => applyTemplate(item.prompt)}>/ {item.title}</button>)}</div>
+            <div className="creation-input"><div className="composer-heading"><SparklesIcon className="h-4 w-4" /> 生成图片<span>描述画面，或上传参考图进行编辑</span></div><InputBar inline /></div>
           </div>
           <RecentResults />
-          <section className="inspiration-strip" aria-label="灵感精选">
-            <div className="section-label">灵感精选<span>让想法有迹可循</span></div>
-            <div className="inspiration-cards">{[3, 4, 7, 10].map((index) => INSPIRATION_TEMPLATES[index]).filter(Boolean).map((item) => <button key={item.id} className="inspiration-card" onClick={() => applyTemplate(item.prompt)}>
-              <img src={`${import.meta.env.BASE_URL}${item.previewImage}`} alt={item.title} loading="lazy" />
-              <span className="inspiration-caption"><strong>{item.title}</strong><small>{item.description}</small></span>
-            </button>)}</div>
-            <div className="inspiration-categories">{['精选', '商业', '海报', '写实', '设计', '插画'].map((item) => <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}</div>
-            <div className="template-links">{templates.slice(0, 5).map((item) => <button key={item.id} onClick={() => applyTemplate(item.prompt)}>{item.title}<span>↗</span></button>)}{templates.length === 0 && <span>此分类暂无模板，可从精选中寻找灵感。</span>}</div>
-          </section>
+          <CreationGallery onApply={applyTemplate} />
         </>}
         {item.id === 'canvas' && <CanvasWorkspace projectId={projectId} onOpenProject={setProjectId} onOpenAgent={agentEnabled ? (id) => void openAgent(id) : undefined} />}
-        {item.id === 'agent' && <AgentWorkspace conversationId={conversationId} projectId={agentProjectId} onOpenConversation={setConversationId} onConversationReady={rememberConversation} />}
+        {item.id === 'agent' && <AgentWorkspace showGallery conversationId={conversationId} projectId={agentProjectId} onOpenConversation={setConversationId} onConversationReady={rememberConversation} />}
       </Suspense>}
     </div>)}
   </main>
@@ -191,9 +180,8 @@ export default function Workspace() {
   const [canvasExpanded, setCanvasExpanded] = useState(false)
   const [projects, setProjects] = useState<CanvasProject[]>([])
   const [conversations, setConversations] = useState<AgentConversation[]>([])
-  const [banner, setBanner] = useState(true)
   const notice = useBackendStatus()?.gouo_notice?.trim() || ''
-  // 后台公告被关闭后记住内容，公告更新时再显示；默认介绍只在本次打开期间关闭
+  // 公告更新时再显示，未设置公告时留出创作空间。
   const [dismissedNotice, setDismissedNotice] = useState(() => {
     try {
       return localStorage.getItem(NOTICE_DISMISSED_KEY) || ''
@@ -201,9 +189,8 @@ export default function Workspace() {
       return ''
     }
   })
-  const showBanner = notice ? dismissedNotice !== notice : banner
+  const showBanner = notice && dismissedNotice !== notice
   const closeBanner = () => {
-    if (!notice) return setBanner(false)
     setDismissedNotice(notice)
     try {
       localStorage.setItem(NOTICE_DISMISSED_KEY, notice)
@@ -245,7 +232,7 @@ export default function Workspace() {
   // 浏览器后退等切换页面时，收藏夹选择窗口不应留在新页面上
   useEffect(() => { useStore.getState().closeFavoritePicker() }, [location.pathname])
   return <div className={`workspace-shell ${narrow ? 'sidebar-collapsed' : ''} ${canvas ? 'canvas-mode' : ''} ${location.pathname.startsWith('/agent') ? 'agent-mode-page' : ''}`}>
-    {showBanner && location.pathname === '/generate' && !canvas && <div className="workspace-announcement">{notice ? <><span>公告</span> {notice}</> : <><span>光构创作空间</span> 把灵感构造成图像 · 生成、画布与 Agent，一处完成</>}<button aria-label="关闭提示" onClick={closeBanner}>×</button></div>}
+    {showBanner && location.pathname === '/generate' && !canvas && <div className="workspace-announcement"><span>公告</span><div title={notice}>{notice}</div><button aria-label="关闭提示" onClick={closeBanner}>×</button></div>}
     <aside className="workspace-sidebar" aria-label="主导航">
       <Link to="/generate" className="workspace-brand" aria-label="光构首页"><img src={BRAND.logoUrl} alt="" /><strong>{BRAND.name}<small>Gouo Canvas</small></strong></Link>
       <button className="sidebar-toggle" aria-label={narrow ? '展开导航' : '收起导航'} onClick={() => canvas ? setCanvasExpanded(narrow) : setCollapsed(!narrow)}><ChevronLeftIcon className="h-4 w-4" /></button>
@@ -257,12 +244,17 @@ export default function Workspace() {
         {canvasEnabled && <WorkspaceNavItem to="/canvas" label="画布" icon={<Frame className="h-5 w-5" strokeWidth={1.8} />} active={page === 'canvas'} collapsed={narrow} onPreload={CanvasWorkspace.preload} />}
         {agentEnabled && <WorkspaceNavItem to="/agent" label="Agent" icon={<Bot className="h-5 w-5" strokeWidth={1.8} />} active={page === 'agent'} collapsed={narrow} onPreload={AgentWorkspace.preload} />}
       </nav>
-      <div className="sidebar-records"><div className="sidebar-section-title">创作会话{agentEnabled && <Link to="/agent" aria-label="新会话"><PlusIcon className="h-4 w-4" /></Link>}</div>
-        {agentEnabled && conversations.filter((item) => !item.hiddenAt && (item.messages.length || item.draft.trim())).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8).map((item) => <Link className={page === 'agent' && detailId === item.id ? 'active' : ''} key={item.id} to={`/agent/${item.id}`}><ChatIcon className="h-4 w-4" /><span>{item.title}</span></Link>)}
-        {!conversations.some((item) => !item.hiddenAt && (item.messages.length || item.draft.trim())) && <p>你的对话会显示在这里</p>}
-        <div className="sidebar-section-title">我的画布{canvasEnabled && <Link to="/canvas" aria-label="画布项目"><PlusIcon className="h-4 w-4" /></Link>}</div>
-        {canvasEnabled && projects.filter((item) => !item.hiddenAt).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8).map((item) => <Link key={item.id} className={page === 'canvas' && detailId === item.id ? 'active' : ''} to={`/canvas/${item.id}`}><CollectionManageIcon className="h-4 w-4" /><span>{item.title}</span></Link>)}
-        {!projects.some((item) => !item.hiddenAt) && <p>把灵感铺开，开始第一块画布</p>}
+      <div className="sidebar-records">
+        {agentEnabled && <>
+          <div className="sidebar-section-title">创作会话<Link to="/agent" aria-label="新会话"><PlusIcon className="h-4 w-4" /></Link></div>
+          {conversations.filter((item) => !item.hiddenAt && (item.messages.length || item.draft.trim())).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8).map((item) => <Link className={page === 'agent' && detailId === item.id ? 'active' : ''} key={item.id} to={`/agent/${item.id}`}><ChatIcon className="h-4 w-4" /><span>{item.title}</span></Link>)}
+          {!conversations.some((item) => !item.hiddenAt && (item.messages.length || item.draft.trim())) && <p>你的对话会显示在这里</p>}
+        </>}
+        {canvasEnabled && <>
+          <div className="sidebar-section-title">我的画布<Link to="/canvas" aria-label="画布项目"><PlusIcon className="h-4 w-4" /></Link></div>
+          {projects.filter((item) => !item.hiddenAt).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8).map((item) => <Link key={item.id} className={page === 'canvas' && detailId === item.id ? 'active' : ''} to={`/canvas/${item.id}`}><CollectionManageIcon className="h-4 w-4" /><span>{item.title}</span></Link>)}
+          {!projects.some((item) => !item.hiddenAt) && <p>创建的画布会显示在这里</p>}
+        </>}
       </div>
       <div className="sidebar-footer"><WorkspaceNavItem label="充值/定价" icon={<Wallet className="h-5 w-5" strokeWidth={1.8} />} collapsed={narrow} onClick={() => requestUserCenter('topup')} /></div>
     </aside>

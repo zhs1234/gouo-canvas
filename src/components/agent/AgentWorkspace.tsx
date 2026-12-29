@@ -11,6 +11,7 @@ import { downloadImageIds, formatExportFileTime } from '../../lib/downloadImages
 import { MAX_ACTIVE_SKILLS } from '../../lib/skills/catalog'
 import { useAgentSkills } from '../../hooks/useAgentSkills'
 import type { AgentConversation, AgentToolCall } from '../../lib/agent/types'
+import CreationGallery from '../CreationGallery'
 import BackendModelSelector from '../BackendModelSelector'
 import ModelSelect from '../ModelSelect'
 import { ChevronDownIcon, CloseIcon, CopyIcon, DownloadIcon, PlusIcon, RefreshIcon, SettingsIcon, SparklesIcon } from '../icons'
@@ -139,12 +140,13 @@ function AgentTask({ taskId, conversation }: { taskId: string; conversation: Age
   </div>
 }
 
-export default function AgentWorkspace({ conversationId, onOpenConversation, onConversationReady, projectId, embedded = false }: {
+export default function AgentWorkspace({ conversationId, onOpenConversation, onConversationReady, projectId, embedded = false, showGallery = false }: {
   conversationId?: string
   onOpenConversation: (id: string) => void
   onConversationReady?: (id: string) => void
   projectId?: string
   embedded?: boolean
+  showGallery?: boolean
 }) {
   const conversations = useAgentStore((state) => state.conversations)
   const models = useAgentStore((state) => state.models)
@@ -264,6 +266,29 @@ export default function AgentWorkspace({ conversationId, onOpenConversation, onC
     useAgentStore.getState().configureConversation(conversation.id, { skills: active.includes(key) ? active.filter((value) => value !== key) : [...active, key] })
   }
 
+  const applyIdea = (text: string) => {
+    if (!conversation || running) return
+    const fill = (value: string) => {
+      if (value.length > 20_000) {
+        useStore.getState().showToast('追加后超过 20000 字，请先精简草稿', 'error')
+        return
+      }
+      useAgentStore.getState().updateDraft(id, value)
+      textarea.current?.focus()
+    }
+    const draft = conversation.draft
+    if (!draft.trim() || draft === text) return fill(text)
+    useStore.getState().setConfirmDialog({
+      title: '保留当前草稿吗？',
+      message: '可以把新内容接在草稿后面，也可以替换原文。参考图和设置会保留。',
+      buttons: [
+        { label: '取消', tone: 'secondary', action: () => {} },
+        { label: '追加', tone: 'secondary', action: () => fill(draft + '\n\n' + text) },
+        { label: '替换', action: () => fill(text) },
+      ],
+    })
+  }
+
   const composer = <div className="agent-composer-region">
     {activeSkills.length ? <div className="agent-skill-chips">{activeSkills.map((skill) => <span key={skill.key} className="agent-skill-chip" title={skill.description}>{skill.title}{!running && <button type="button" aria-label={`停用技能 ${skill.title}`} onClick={() => toggleSkill(skill.key)}><CloseIcon width={11} height={11} /></button>}</span>)}</div> : null}
     {conversation?.referenceImageIds.length ? <div className="agent-attachments">{conversation.referenceImageIds.map((imageId) => <AgentImage key={imageId} id={imageId} onRemove={running ? undefined : () => useAgentStore.getState().configureConversation(id, { referenceImageIds: conversation.referenceImageIds.filter((value) => value !== imageId) })} />)}</div> : null}
@@ -272,7 +297,7 @@ export default function AgentWorkspace({ conversationId, onOpenConversation, onC
       onDrop={(event) => { event.preventDefault(); void attachFiles([...event.dataTransfer.files]) }}>
       <div className="agent-composer-input">
         <button className="agent-upload-tile" type="button" aria-label="添加参考图片" disabled={running || uploading || !conversation} onClick={() => fileInput.current?.click()}><PlusIcon width={20} height={20} /></button>
-        <textarea ref={textarea} aria-label="向 Agent 发送创作需求" placeholder="从一个想法开始，或上传参考图片。让 Agent 帮你构思、生成，或一起完善画布。" value={conversation?.draft || ''} maxLength={20_000} disabled={!conversation}
+        <textarea ref={textarea} aria-label="向 Agent 发送创作需求" placeholder="说说你想做什么，例如「给这款耳机设计一组电商主图」" value={conversation?.draft || ''} maxLength={20_000} disabled={!conversation}
           onChange={(event) => useAgentStore.getState().updateDraft(id, event.target.value)}
           onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); void attachFiles(files) } }}
           onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!running && !uploading) void send() } }} />
@@ -308,7 +333,7 @@ export default function AgentWorkspace({ conversationId, onOpenConversation, onC
 
   return <section className={`agent-workspace ${started ? 'agent-started' : 'agent-empty'} ${embedded ? 'agent-embedded' : ''}`} aria-label="Agent 创作助手">
     <header className="agent-page-header">
-      <h1>{started ? conversation?.title : 'Agent'}</h1>
+      <h1>{started ? conversation?.title : '创作助手'}</h1>
       <div className="agent-page-actions"><details className="agent-history"><summary>历史对话</summary><div>{history.length ? history.map((item) => <button type="button" key={item.id} onClick={(event) => { onOpenConversation(item.id); event.currentTarget.closest('details')?.removeAttribute('open') }}>{item.title}<small>{new Date(item.updatedAt).toLocaleDateString('zh-CN')}</small></button>) : <p>你的对话会显示在这里</p>}</div></details><button type="button" className="agent-text-button" onClick={() => void newConversation()}><PlusIcon width={16} height={16} />新对话</button></div>
     </header>
     {started ? <>
@@ -333,6 +358,18 @@ export default function AgentWorkspace({ conversationId, onOpenConversation, onC
         </div>
       </div>
       <div className="agent-bottom-composer">{composer}</div>
-    </> : <div className="agent-empty-content"><div className="agent-hero"><span>光构创作助手</span><h2>天马行空，尽情创作</h2><p>从灵感到画面，让想法一步步成形</p></div>{composer}<div className="agent-suggestions">{['帮我构思一组品牌海报', '为当前画布整理布局', '设计一个电影感画面'].map((prompt) => <button type="button" key={prompt} disabled={!conversation} onClick={() => { useAgentStore.getState().updateDraft(id, prompt); textarea.current?.focus() }}><span>/</span>{prompt}</button>)}</div></div>}
+    </> : <div className="agent-empty-content">
+      <div className="agent-hero"><span>光构创作助手</span><h2>今天想创作什么？</h2></div>
+      {composer}
+      <div className="agent-suggestions">
+        {[
+          ['商品主图', '我想为一款商品设计主图。请先了解商品、卖点和发布平台，再给出三种构图建议。'],
+          ['更换背景', '我想保留参考图里的商品外观和角度，只更换背景。请先帮我确定场景和光线。'],
+          ['系列海报', '帮我策划一组主视觉统一的系列海报，先确认主题、受众和画面比例。'],
+          linkedProject ? ['整理画布', '请根据当前画布内容提出分组和布局建议。'] : ['构思分镜', '我想把一个故事画成分镜，请先问我故事梗概，再设计连续的画面。'],
+        ].map(([label, prompt]) => <button type="button" key={label} disabled={!conversation || running} onClick={() => applyIdea(prompt)}>{label}</button>)}
+      </div>
+      {showGallery && !embedded && <CreationGallery onApply={applyIdea} disabled={!conversation || running} />}
+    </div>}
   </section>
 }
