@@ -12,7 +12,13 @@ Local commit `b6f2192` on `codex/reliability-20261222` adds missing-only retries
 - A2–A3. The production client build, 526 tests in 59 files and the mock API self-test passed. Regression coverage includes repeated confirmation, stale prices, account changes, persistence failure and restoring original positions.
 - A4. The combined client with the four client files from #95 built and passed 527 tests, including the built password reset assets. The offline run used upstream qrcode-generator 2.0.4 and cached optional @types/node 22.20.3 and undici-types 6.21.0. The tracked lockfile is unchanged. Rerun locked CI before merging. Vite flagged the main and canvas chunks over 500 kB.
 
-Next verify multi-tab and multi-device behavior, reloads, outages, trash and sync in browsers, MySQL concurrency and migration, payment sandbox reconciliation, admin build and full backend CI. No production model or payment was invoked.
+## Week 3 brought forward on December 22
+
+- C1. The workspace now has illustrated mode controls, Agent draft shortcuts and filterable templates. Reuse still opens Generate. The client built and all 528 tests in 60 files passed.
+- C2. The admin sidebar has four searchable groups. Gouo settings has five tabs. All 24 page URLs and role flags match the previous configuration. The admin build passed.
+- C3. Component rendering passed for 12 combinations of simulated role, theme and invoice visibility. Desktop and phone checks for first use, reuse, tab switching and saving, plus real test account checks, remain open. The offline demo uses sample data.
+
+Defer minor issues and internal refactoring. Complete A4 before release, including multi-device sync, recovery, payment reconciliation, database migration and backend CI. No production model or payment was invoked.
 
 ## Week 1 · December 22–28
 

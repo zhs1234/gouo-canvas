@@ -30,10 +30,11 @@ The backend keeps the session in a cookie. Changing `SESSION_SECRET` invalidates
 
 After signing in you land on **创作** (Create). The sidebar holds Create, **我的作品** (My works), **收藏** (Favorites), and **灵感库** (Inspiration), plus **创作会话** (Agent conversations) and **我的画布** (My canvases). The top right shows your available points and the user center button. When the balance falls below the operator's reminder threshold or runs out, it turns amber and shows **不足** (Low).
 
-![Creation page](../images/screenshots/client-create.webp)
+![Creation page before the redesign](../images/screenshots/client-create.webp)
 
-- The banner at the top shows the operator's announcement. A dismissed announcement reappears when its text changes. Without an announcement, a default introduction is shown.
-- The **生成图片 / 画布 / Agent** switch selects one of three ways of working. The operator can turn off the canvas or Agent, which hides their entry points.
+- A banner appears only when the operator has posted an announcement. Once dismissed, it reappears when the text changes.
+- The workspace opens in Agent when available. Select **生成图片** to generate directly or **画布** to arrange images. Disabled modes are hidden.
+- New conversations offer shortcuts for product shots, background changes and poster series. In a new conversation or Generate, filter the template cards by category or open **全部灵感** for the full library. Picking a card fills the draft. If it already contains text, choose append, replace or cancel. Submission stays manual.
 - Below the prompt box are the model menu, parameters, and the reference image entry. Model prices are listed under **用户中心 → 充值/定价** (User center → Top up / Pricing).
 
 ## 3. Create the first image

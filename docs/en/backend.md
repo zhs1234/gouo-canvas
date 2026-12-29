@@ -65,17 +65,19 @@ The backend serves the admin panel at `http://127.0.0.1:3000/panel` by default. 
 
 Only administrators can sign in to the admin panel. Regular users are rejected at its login form, a regular user who already has a session is signed out when opening it, and the admin login page has no registration link. Regular users use only the Gouo client. Balances, logs, statistics, charts, and input hints in the panel are shown in points (1 CNY = 100 points); [section 4](#4-model-specific-image-billing) explains the server-side accounting.
 
-Gouo-specific features live under the **光构** (Gouo) menu: 光构设置 (Gouo settings), 光构模型 (Gouo models), 图片账务 (Image billing), and 光构存储 (Gouo storage). The panel interface is Chinese, so English names are given alongside the labels.
+The sidebar groups pages under Overview, Gouo operations, Billing & history and Advanced. Search lists only pages visible to your role. Advanced opens automatically when you navigate to one of its pages.
+
+Under **光构运营** (Gouo operations), open users, Gouo models, channels, image billing, storage or Gouo settings. The settings tabs cover creation, Agent and skills, online top-up, redemption and support, and the cloud library. Switching tabs preserves edits. The footer shows the pending change count. **保存全部修改** saves changes across all tabs.
 
 > Screenshots come from a local demo environment with demo data.
 
 ### 3.1 Gouo settings
 
-![Gouo settings](../images/screenshots/panel-gouo-settings.webp)
+![Gouo settings before the redesign](../images/screenshots/panel-gouo-settings.webp)
 
 **光构设置** collects the settings that act directly on the client. Any administrator can change them (the system-settings API is still root only); they take effect when users return to or reload the client:
 
-- **创作页公告** (announcement): a single line of up to 200 characters at the top of the client's creation page. When blank, the default introduction is shown. A dismissed announcement reappears when its text changes.
+- **创作页公告** (announcement): a single line of up to 200 characters at the top of the client's creation page. Leave it blank to hide the banner. A dismissed announcement reappears when its text changes.
 - **默认图片模型** (default image model): chosen from enabled models; see [section 4](#4-model-specific-image-billing).
 - **兑换码获取说明** (redemption instructions), **客服联系方式** (support contact), and **购买兑换码链接** (link to buy codes): shown on the user center's **充值/定价** (Top up / Pricing) page. The instructions appear below the code input; support contacts appear one per line under **联系客服** (Contact support); a purchase link (for example a card shop URL) adds a **购买兑换码** (Buy codes) button to the redemption card. http(s) URLs in the text are clickable, and an image URL on its own line (such as a WeChat QR code) is shown as an image. All three default to blank.
 - **在线充值** (online top-up): the on/off switch, points packages (up to 12, each with a price, points, and bonus points), and whether custom amounts are allowed with their minimum and maximum (whole CNY, 1–100000; a custom amount credits 100 points per CNY). See [section 3.4](#34-redemption-codes-and-online-top-up).
@@ -130,11 +132,11 @@ Redemption codes can add points to any account, so only root can list, create, e
 
 Online top-up sells points packages priced in CNY and is separate from One Hub's original USD-unit top-up page:
 
-1. Under **支付设置 → 支付 → 网关设置** (Payment settings → Payment → Gateway settings, root only), add and enable a payment gateway (epay, Alipay, WeChat Pay, or Stripe; gateways other than Stripe must use CNY). Fill in the merchant details the gateway requires, and optionally set fees.
+1. Under **财务与记录 → 支付 → 网关设置** (Billing & history → Payment → Gateway settings, root only), add and enable a payment gateway (epay, Alipay, WeChat Pay, or Stripe; gateways other than Stripe must use CNY). Fill in the merchant details the gateway requires, and optionally set fees.
 2. Under **设置 → 系统设置**, set **服务器地址** (Server address) to the client's public HTTPS address. Payment callbacks and the return after payment use it; a gateway can also set its own callback domain.
 3. In **光构设置**, turn on **开放在线充值** (Enable online top-up) and configure packages. If the switch is on but no gateway is enabled, the panel warns and the client hides online top-up.
 
-The price and credited points of an order are computed only from the current server settings, and packages do not stack with the system top-up discount. After a callback passes signature verification, the points are credited and a top-up log is written; repeated notifications for the same order credit nothing more. Orders are listed under **支付设置 → 支付 → 订单列表** (Payment settings → Payment → Order list), and users see their own orders under **最近充值订单** (Recent top-up orders). Before opening it, verify callbacks, repeated notifications, failures, and reconciliation with a small real payment.
+The price and credited points of an order are computed only from the current server settings, and packages do not stack with the system top-up discount. After a callback passes signature verification, the points are credited and a top-up log is written; repeated notifications for the same order credit nothing more. Orders are listed under **财务与记录 → 支付 → 订单列表** (Billing & history → Payment → Order list), and users see their own orders under **最近充值订单** (Recent top-up orders). Before opening it, verify callbacks, repeated notifications, failures, and reconciliation with a small real payment.
 
 ### 3.5 Image billing
 
@@ -188,8 +190,8 @@ GOUO_IMAGE_MODEL=gpt-image-2
 
 - Users only ever see points (积分): **1 CNY = 100 points**. The client shows balance, unit prices, estimated charges, usage records, and CSV in points; the admin "光构模型" page, price editor, and Gouo billing records take and show prices in points, and the redemption-code dialog and the user "增减积分" (adjust points) dialog accept points and convert them to quota; every other balance, log, statistic, chart, and settings hint in the admin UI is shown in points too. Newly written billing log text (redemption, signup/invite gifts, admin adjustments, online top-ups) and the low-balance email also use points; the client hides legacy log text written in dollars or raw quota and still shows the amount in points. Server-side accounting is unchanged: it still stores CNY prices and converts them to quota with the formula below, so no data migration is needed and existing balances are only displayed in points.
 - Migration enables only the previous default model and price, with reference/mask support and an output limit of **1 image**. Increase the limit after checking upstream costs. The limit applies to `n` in a single HTTP request; it does not cap the total images the product client generates, because the client splits them into single-image requests. It preserves balances and historical artworks, never enables other models automatically, and never re-enables a removed or disabled default on restart.
-- The models available to clients are managed in 光构 → 光构模型; see [section 3.2](#32-gouo-models).
-- The client's default model is set with "设为默认" (Set default) on that page or in 光构 → 光构设置 → "默认图片模型" (Gouo settings → default image model). It is used when the user has not picked a model or the picked model is no longer available; when empty or unavailable to the user, the first model in the catalog is used. Changes apply immediately to users who never picked a model. The client does not hard-code a model; nothing is selected until the catalog loads. Manual choices are remembered per account and survive login/token refresh. Tasks and retries retain their original model.
+- The models available to clients are managed in 光构运营 → 光构模型; see [section 3.2](#32-gouo-models).
+- The client's default model is set with "设为默认" (Set default) on that page or in 光构运营 → 光构设置 → "默认图片模型" (Gouo settings → default image model). It is used when the user has not picked a model or the picked model is no longer available; when empty or unavailable to the user, the first model in the catalog is used. Changes apply immediately to users who never picked a model. The client does not hard-code a model; nothing is selected until the catalog loads. Manual choices are remembered per account and survive login/token refresh. Tasks and retries retain their original model.
 - `GET /api/gouo/models` requires the login cookie and that account's relay token in `X-Gouo-Token`. It intersects enabled models, valid prices, the actual token allowlist, and channels available to its groups. Missing prices and disabled models fail closed instead of falling back to generic pricing.
 - The client submits `X-Gouo-Price-Version`. Changed prices or capabilities return `409 image_price_changed`; refresh the catalog and confirm by submitting again. In product mode every retry asks the user to confirm the cost of the new request, showing the new price when it changed. Non-product API tokens may omit the version but still use a quote captured when the request starts.
 - Quota is `ceil(CNY price × tier factor × quality factor / PaymentUSDRate × QuotaPerUnit)`. Conditional database updates reserve user/token balances in one transaction. Success settles the reservation, confirmed backend failure refunds it, and channel retries share one reservation. Logs preserve the public model, price, billing unit, version, and charged quota. The user center and CSV use the price snapshot; cumulative usage is consumed quota converted at the current rate.
@@ -198,7 +200,7 @@ GOUO_IMAGE_MODEL=gpt-image-2
 
 Image reservations create a durable ledger row in the same transaction. Upstream requests have a 15-minute deadline. At startup and every minute, the primary node refunds every request still unsettled after 20 minutes, including legacy review rows. Requests with an unknown upstream outcome are also refunded immediately and are not retried on another channel; the platform absorbs any upstream cost for them. Settlement/refund, balances, statistics, and logs commit atomically; repeated resolution does not repeat the balance change.
 
-Results of settled requests are kept briefly so the browser can fetch them after a disconnect; a local browser save failure is not refunded. Users see charges and refunds in the point history under Account → Usage; administrators look up requests by ID in 光构 → 图片账务 (Image billing). Retrying creates a new paid request and does not recover the original result. Back up the database before upgrading. Historical interruptions without ledger rows require manual reconciliation against old logs.
+Results of settled requests are kept briefly so the browser can fetch them after a disconnect; a local browser save failure is not refunded. Users see charges and refunds in the point history under Account → Usage; administrators look up requests by ID in 光构运营 → 图片账务 (Image billing). Retrying creates a new paid request and does not recover the original result. Back up the database before upgrading. Historical interruptions without ledger rows require manual reconciliation against old logs.
 
 ## 5. Cloud library
 
@@ -212,7 +214,7 @@ GOUO_ASSET_MAX_FILE_BYTES=26214400
 GOUO_ASSET_MAX_TASK_FILES=32
 ```
 
-The library switch, default per-user storage, and per-file limit can also be changed under 光构 → 光构设置 (Gouo settings) in the admin panel. Environment variables are only initial values: once an administrator saves them in the panel, the database values win. Changes apply immediately (up to one minute across instances). `GOUO_ASSET_DIR` and `GOUO_ASSET_MAX_TASK_FILES` remain environment-only.
+The library switch, default per-user storage, and per-file limit can also be changed under 光构运营 → 光构设置 (Gouo settings) in the admin panel. Environment variables are only initial values: once an administrator saves them in the panel, the database values win. Changes apply immediately (up to one minute across instances). `GOUO_ASSET_DIR` and `GOUO_ASSET_MAX_TASK_FILES` remain environment-only.
 
 Defaults mean:
 
