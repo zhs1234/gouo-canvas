@@ -1,5 +1,6 @@
-// material-ui
-import { Typography } from '@mui/material';
+import { useState } from 'react';
+import { InputAdornment, TextField, Typography } from '@mui/material';
+import { IconSearch } from '@tabler/icons-react';
 
 // project imports
 import NavGroup from './NavGroup';
@@ -14,39 +15,39 @@ const MenuList = ({ isMini = false }) => {
   const userIsRoot = useIsRoot();
   const { t } = useTranslation();
   const siteInfo = useSelector((state) => state.siteInfo);
-  menuItem.items.forEach((group) => {
-    group.children.forEach((item) => {
-      item.title = t(item.id);
-    });
-  });
+  const [search, setSearch] = useState('');
+  const query = isMini ? '' : search.trim().toLowerCase();
+  const groups = menuItem.items.map((group) => {
+    const title = t(`nav_${group.id}`, group.title);
+    const children = group.children
+      .filter((item) =>
+        (!item.isAdmin || userIsAdmin) &&
+        (!item.isRoot || userIsRoot) &&
+        !(siteInfo.UserInvoiceMonth === false && item.id === 'invoice')
+      )
+      .map((item) => ({ ...item, title: t(item.id, item.title) }))
+      .filter((item) => !query || [title, item.title, item.id].some((label) => label.toLowerCase().includes(query)));
+
+    return { ...group, title, children, defaultCollapsed: !query && group.defaultCollapsed };
+  }).filter((group) => group.children.length);
 
   return (
     <>
-      {menuItem.items.map((item) => {
-        if (item.type !== 'group') {
-          return (
-            <Typography key={item.id} variant="h6" color="error" align="center">
-              {t('menu.error')}
-            </Typography>
-          );
-        }
-
-        const visible = (child) =>
-          (!child.isAdmin || userIsAdmin) &&
-          (!child.isRoot || userIsRoot) &&
-          !(siteInfo.UserInvoiceMonth === false && child.id === 'invoice');
-        // 折叠分组里的子项也要过滤，过滤后为空的分组不显示
-        const filteredChildren = item.children
-          .filter(visible)
-          .map((child) => (child.children ? { ...child, children: child.children.filter(visible) } : child))
-          .filter((child) => !child.children || child.children.length > 0);
-
-        if (filteredChildren.length === 0) {
-          return null;
-        }
-
-        return <NavGroup key={item.id} item={{ ...item, children: filteredChildren }} isMini={isMini} />;
-      })}
+      {!isMini && (
+        <TextField
+          fullWidth
+          size="small"
+          type="search"
+          value={search}
+          placeholder={t('nav_search')}
+          inputProps={{ 'aria-label': t('nav_search') }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><IconSearch size={17} /></InputAdornment> }}
+          onChange={(event) => setSearch(event.target.value)}
+          sx={{ mt: 1, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+        />
+      )}
+      {query && !groups.length && <Typography sx={{ p: 2 }} color="text.secondary">{t('nav_empty')}</Typography>}
+      {groups.map((group) => <NavGroup key={`${group.id}-${Boolean(query)}`} item={group} isMini={isMini} />)}
     </>
   );
 };

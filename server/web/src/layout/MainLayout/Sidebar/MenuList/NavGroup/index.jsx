@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 
 // material-ui
 import { useTheme } from '@mui/material/styles';
@@ -15,7 +16,13 @@ import { varAlpha } from 'themes/utils';
 
 const NavGroup = ({ item, isMini = false }) => {
   const theme = useTheme();
-  const [open, setOpen] = useState(true);
+  const { pathname } = useLocation();
+  const active = item.children.some((child) => child.url === pathname);
+  const [open, setOpen] = useState(!item.defaultCollapsed || active);
+
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active, pathname]);
 
   const handleToggle = useCallback(() => {
     setOpen((prev) => !prev);
@@ -53,22 +60,26 @@ const NavGroup = ({ item, isMini = false }) => {
           <ListSubheader
             disableSticky
             disableGutters
-            component="div"
+            component="button"
+            type="button"
+            aria-expanded={open}
             onClick={handleToggle}
             sx={{
-              display: 'inline-flex',
+              display: 'flex',
+              width: '100%',
+              border: 0,
               alignItems: 'center',
               alignSelf: 'flex-start',
               gap: 0.5,
               cursor: 'pointer',
               position: 'relative',
               typography: 'overline',
-              fontSize: '0.6875rem',
+              fontSize: '0.75rem',
               fontWeight: 700,
               lineHeight: 1.5,
               textTransform: 'uppercase',
               letterSpacing: '0.04em',
-              color: theme.palette.text.disabled,
+              color: theme.palette.text.secondary,
               p: theme.spacing(2, 1, 1, 1.5),
               transition: theme.transitions.create(['color', 'padding-left'], {
                 duration: theme.transitions.duration.standard
@@ -87,9 +98,9 @@ const NavGroup = ({ item, isMini = false }) => {
               component="span"
               className="nav-group-arrow"
               sx={{
-                position: 'absolute',
-                left: -4,
-                opacity: 0,
+                order: 2,
+                ml: 'auto',
+                opacity: 0.8,
                 display: 'inline-flex',
                 transition: theme.transitions.create(['opacity'], {
                   duration: theme.transitions.duration.standard

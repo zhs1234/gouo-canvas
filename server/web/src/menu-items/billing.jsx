@@ -1,24 +1,13 @@
-import { Icon } from '@iconify/react';
+import { menuLink } from './menuLink';
 
-const icons = {
-  IconBrandGithubCopilot: () => <Icon width={20} icon="solar:box-minimalistic-bold-duotone" />
-};
-
-const Billing = {
-  id: 'billing',
-  title: 'Billing',
+export default {
+  id: 'finance',
+  title: '财务与记录',
   type: 'group',
   children: [
-    {
-      id: 'model_price',
-      title: '可用模型',
-      type: 'item',
-      url: '/panel/model_price',
-      icon: icons.IconBrandGithubCopilot,
-      breadcrumbs: false,
-      isAdmin: false
-    }
+    menuLink('payment', '支付', '/panel/payment', 'solar:wallet-money-bold-duotone', { isAdmin: true }),
+    menuLink('redemption', '兑换', '/panel/redemption', 'solar:dollar-minimalistic-bold-duotone', { isAdmin: true, isRoot: true }),
+    menuLink('invoice', '月度账单', '/panel/invoice', 'solar:dollar-minimalistic-bold-duotone'),
+    menuLink('log', '日志', '/panel/log', 'solar:document-text-bold-duotone')
   ]
 };
-
-export default Billing;
