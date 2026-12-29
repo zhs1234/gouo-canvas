@@ -31,7 +31,7 @@ def request(number, path, data=None):
         client.close()
 
 
-def check_library(public, password, first):
+def check_library(public, password, first, restored=False):
     cookie = ''
     path = '/api/gouo/tasks/smoke-image'
     png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -91,10 +91,13 @@ def check_library(public, password, first):
     call('POST', '/api/user/login', {'username': 'smoke_other', 'password': password})
     call('GET', path, expected=404)
     call('GET', url, expected=404)
-    print('通过 普通用户登录、作品读取、账号隔离', '上传去重与回收站恢复' if first else '备份恢复后原图一致')
+    stage = '上传去重与回收站恢复' if first else ('备份恢复后原图一致' if restored else '服务重启后原图一致')
+    print('通过 普通用户登录、作品读取、账号隔离', stage)
 
 
 def test(backend, gateway, site):
+    if not __debug__:
+        raise RuntimeError('请勿在禁用断言的模式下运行验收测试')
     username = 'setup_test'
     password = secrets.token_hex(10)
     with tempfile.TemporaryDirectory() as tmp:
@@ -178,7 +181,7 @@ def test(backend, gateway, site):
                                 assert db.execute('SELECT COUNT(*) FROM gouo_pending_files').fetchone() == (0,)
                             db.close()
                     if turn != 2 or mysql:
-                        check_library(public, user_password, turn == 1)
+                        check_library(public, user_password, turn == 1, restored=turn == 3)
                     secret.write_text('')
                     print('通过', turn, '首页、SPA、静态资源、接口、管理页面、管理员登录')
             except Exception:

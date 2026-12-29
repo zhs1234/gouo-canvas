@@ -138,6 +138,7 @@ jobs:
           cd server
           GOUO_BILLING_TEST_MYSQL_DSN="$base/billing?parseTime=true" GOUO_SETTLEMENT_TEST_MYSQL_DSN="$base/settlement?parseTime=true" \
             go test -count=1 ./model -run '^Test(GouoBillingDurableRecoveryAndAtomicFinalization|GouoImageSettleSendsBalanceReminder|PartialImageSettlementIsAtomic)$'
+          GOUO_TEST_MYSQL_DSN="$base/billing?parseTime=true" go test -count=1 ./model -run '^TestRedemptionAtomicCredit$'
           GOUO_PAYMENT_TEST_MYSQL_DSN="$base/payment?parseTime=true" go test -count=1 ./controller -run '^TestPaymentCallbackAtomicCreditAndReplay$'
 
       - name: 构建并检查安装包
