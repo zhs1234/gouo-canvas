@@ -30,6 +30,14 @@ jobs:
       # 构建后再核对 dist/index.html：/user/reset 上的脚本和样式必须落到 /assets，而不是 /user/assets
       - run: CHECK_BUILT_RESET_ASSETS=1 npx vitest run src/lib/resetLinkAssets.test.mjs
 
+      - run: node scripts/mock-workspace-api.mjs --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gouo-site
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
   admin:
     name: 后台面板
     runs-on: ubuntu-latest
@@ -68,8 +76,19 @@ jobs:
 
   backend:
     name: 后端
-    needs: admin
+    needs: [admin, frontend]
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: gouo-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql -uroot -pgouo-ci-only -e 'SELECT 1'"
+          --health-interval=5s --health-timeout=5s --health-retries=30
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +96,11 @@ jobs:
         with:
           name: admin-web-build
           path: server/web/build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: gouo-site
+          path: dist
 
       - name: 确认嵌入的前端产物
         run: test -f server/web/build/index.html
@@ -93,4 +117,30 @@ jobs:
 
       - name: go test
         working-directory: server
-        run: go test ./...
+        run: GOUO_TEST_IMAGE_KEEPALIVE_15S=1 go test ./...
+
+      - name: 安装向导与本机升级、备份恢复
+        run: |
+          python3 -m unittest discover -s deploy -v
+          mkdir -p output
+          (cd server && go build -o ../output/one-api . && go build -o ../output/gouo-web ./cmd/gouo-web)
+          GOUO_SMOKE_OFFLINE=1 python3 deploy/smoke_native.py output/one-api output/gouo-web dist
+
+      - name: 独立 MySQL 空库验证启动、结算和支付通知
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          docker exec "$MYSQL_CONTAINER" mysql -uroot -pgouo-ci-only -e \
+            'CREATE DATABASE billing; CREATE DATABASE settlement; CREATE DATABASE payment; CREATE DATABASE gouo_smoke;'
+          base="root:gouo-ci-only@tcp(127.0.0.1:$MYSQL_PORT)"
+          GOUO_SMOKE_MYSQL="$base/gouo_smoke" GOUO_SMOKE_OFFLINE=1 python3 deploy/smoke_native.py output/one-api output/gouo-web dist
+          cd server
+          GOUO_BILLING_TEST_MYSQL_DSN="$base/billing?parseTime=true" GOUO_SETTLEMENT_TEST_MYSQL_DSN="$base/settlement?parseTime=true" \
+            go test -count=1 ./model -run '^Test(GouoBillingDurableRecoveryAndAtomicFinalization|GouoImageSettleSendsBalanceReminder|PartialImageSettlementIsAtomic)$'
+          GOUO_PAYMENT_TEST_MYSQL_DSN="$base/payment?parseTime=true" go test -count=1 ./controller -run '^TestPaymentCallbackAtomicCreditAndReplay$'
+
+      - name: 构建并检查安装包
+        run: |
+          python3 deploy/package.py
+          (cd output && sha256sum -c gouo-install.sh.sha256)
