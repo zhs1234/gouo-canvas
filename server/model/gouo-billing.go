@@ -119,6 +119,18 @@ func DispatchGouoImageCharge(id string, channelID int) error {
 
 // 条件更新取得结算权；账务状态、额度、统计和日志必须一起成功或一起回滚。
 func FinishGouoImageCharge(id, expected, status string, log *Log, actor int, note string) error {
+	return finishGouoImageCharge(id, expected, status, log, actor, note, 1, 1)
+}
+
+// 少图退差额和最终结算共用同一事务，失败重试仍以原始预扣为准。
+func SettleGouoImageCharge(id, expected string, log *Log, delivered, requested int) error {
+	if delivered <= 0 || requested <= 0 {
+		return errors.New("图片交付数量无效")
+	}
+	return finishGouoImageCharge(id, expected, GouoChargeSettled, log, 0, "上游已返回有效图片", delivered, requested)
+}
+
+func finishGouoImageCharge(id, expected, status string, log *Log, actor int, note string, delivered, requested int) error {
 	if status != GouoChargeSettled && status != GouoChargeRefunded {
 		return errors.New("账务操作无效")
 	}
@@ -156,6 +168,19 @@ func FinishGouoImageCharge(id, expected, status string, log *Log, actor int, not
 		if err := tx.Unscoped().First(&token, charge.TokenID).Error; err != nil {
 			return err
 		}
+		reserved := charge.Quota
+		if delivered < requested {
+			charge.PriceCNY = charge.PriceCNY * float64(delivered) / float64(requested)
+			charge.Quota = int(math.Ceil(float64(reserved) * float64(delivered) / float64(requested)))
+			if reserved > charge.Quota {
+				if err := refundGouoQuota(tx, &charge, reserved-charge.Quota); err != nil {
+					return err
+				}
+			}
+			if err := tx.Model(&charge).UpdateColumns(map[string]any{"price_cny": charge.PriceCNY, "quota": charge.Quota}).Error; err != nil {
+				return err
+			}
+		}
 		if log == nil {
 			log = &Log{}
 		}
@@ -168,6 +193,7 @@ func FinishGouoImageCharge(id, expected, status string, log *Log, actor int, not
 		meta["request_id"], meta["price_cny"], meta["price_version"] = charge.ID, charge.PriceCNY, charge.PriceVersion
 		meta["billing_status"], meta["charged_quota"], meta["resolved_by"] = status, charge.Quota, actor
 		if status == GouoChargeSettled {
+			meta["reserved_quota"], meta["refunded_quota"] = reserved, reserved-charge.Quota
 			log.Type = LogTypeConsume
 			meta["billing_unit"] = "successful_request"
 			if err := tx.Unscoped().Model(&User{}).Where("id = ?", charge.UserID).Updates(map[string]any{"used_quota": gorm.Expr("used_quota + ?", charge.Quota), "request_count": gorm.Expr("request_count + 1")}).Error; err != nil {
@@ -207,45 +233,6 @@ func FinishGouoImageCharge(id, expected, status string, log *Log, actor int, not
 		NotifyQuotaDrop(charge.UserID, remaining+pending+charge.Quota, remaining+pending)
 	}
 	return err
-}
-
-// SettleGouoImageCharge 按上游实际返回的张数结算：少于请求张数时，先按比例退回差额，再结算剩余部分。
-// 两步分开提交：退差额后若进程中断，记录仍在预扣中，恢复任务会把剩余部分全额退回，不会多扣。
-func SettleGouoImageCharge(id, expected string, log *Log, delivered, requested int) error {
-	if delivered > 0 && delivered < requested {
-		var token Token
-		var charge GouoImageCharge
-		err := DB.Transaction(func(tx *gorm.DB) error {
-			if err := tx.Where("id = ? AND status = ?", id, expected).First(&charge).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrGouoChargeState
-				}
-				return err
-			}
-			// 按预扣额度的比例计算，不按当前汇率重新换算，预扣后改汇率不影响本次结算
-			price := charge.PriceCNY * float64(delivered) / float64(requested)
-			quota := int(math.Ceil(float64(charge.Quota) * float64(delivered) / float64(requested)))
-			if quota >= charge.Quota {
-				return nil
-			}
-			res := tx.Model(&GouoImageCharge{}).Where("id = ? AND status = ? AND quota = ?", id, expected, charge.Quota).Updates(map[string]any{"price_cny": price, "quota": quota})
-			if res.Error != nil {
-				return res.Error
-			}
-			if res.RowsAffected != 1 {
-				return ErrGouoChargeState
-			}
-			if err := tx.Unscoped().First(&token, charge.TokenID).Error; err != nil {
-				return err
-			}
-			return refundGouoQuota(tx, &charge, charge.Quota-quota)
-		})
-		if err != nil {
-			return err
-		}
-		invalidateGouoQuotaCache(charge.UserID, token.Key)
-	}
-	return FinishGouoImageCharge(id, expected, GouoChargeSettled, log, 0, "上游已返回有效图片")
 }
 
 // refundGouoQuota 把预扣的额度退回用户和令牌，令牌因额度耗尽被停用的恢复启用

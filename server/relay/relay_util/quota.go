@@ -18,26 +18,26 @@ import (
 )
 
 type Quota struct {
-	modelName         string
-	promptTokens      int
-	price             model.Price
-	groupName         string
-	isBackupGroup     bool // 新增字段记录是否使用备用分组
-	backupGroupName   string
-	groupRatio        float64
-	inputRatio        float64
-	outputRatio       float64
-	preConsumedQuota  int
-	cacheQuota        int
-	userId            int
-	channelId         int
-	tokenId           int
-	unlimitedQuota    bool
-	fixedQuota        int
-	imageModel        *model.GouoImageModel
-	imageCharge       *model.GouoImageCharge
-	imageCompleted    bool
-	HandelStatus      bool
+	modelName        string
+	promptTokens     int
+	price            model.Price
+	groupName        string
+	isBackupGroup    bool // 新增字段记录是否使用备用分组
+	backupGroupName  string
+	groupRatio       float64
+	inputRatio       float64
+	outputRatio      float64
+	preConsumedQuota int
+	cacheQuota       int
+	userId           int
+	channelId        int
+	tokenId          int
+	unlimitedQuota   bool
+	fixedQuota       int
+	imageModel       *model.GouoImageModel
+	imageCharge      *model.GouoImageCharge
+	imageCompleted   bool
+	HandelStatus     bool
 
 	startTime         time.Time
 	firstResponseTime time.Time
@@ -250,7 +250,7 @@ func (q *Quota) Undo(c *gin.Context) {
 func (q *Quota) Consume(c *gin.Context, usage *types.Usage, isStream bool) {
 	if q.imageModel != nil {
 		// 正常情况下图片已在写出响应前按实际张数结算；走到这里时拿不到返回张数，按请求张数结算
-		if err := q.CompleteImage(c, usage, c.GetInt("gouo_image_n")); err != nil {
+		if err := q.CompleteImage(c, usage, max(c.GetInt("gouo_image_n"), 1)); err != nil {
 			logger.LogError(c.Request.Context(), err.Error())
 		}
 		return

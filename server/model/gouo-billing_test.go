@@ -160,3 +160,65 @@ func TestGouoBillingDurableRecoveryAndAtomicFinalization(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, page.TotalCount)
 }
+
+func TestPartialImageSettlementIsAtomic(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "partial.db")+"?_busy_timeout=5000&_journal_mode=WAL"), &gorm.Config{})
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	oldDB, oldRedis := DB, config.RedisEnabled
+	DB, config.RedisEnabled = db, false
+	t.Cleanup(func() { conn.Close(); DB, config.RedisEnabled = oldDB, oldRedis })
+	require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &Channel{}, &Log{}, &GouoImageCharge{}))
+	require.NoError(t, db.Create(&User{Id: 1, Username: "partial", Quota: 1000}).Error)
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&Token{Id: 1, UserId: 1, Key: "partial-key", RemainQuota: 1000, ExpiredTime: -1}).Error)
+	require.NoError(t, db.Create(&Channel{Id: 1, Name: "partial"}).Error)
+	charge := GouoImageCharge{ID: "partial", UserID: 1, TokenID: 1, Quota: 80, PriceCNY: 0.8}
+	require.NoError(t, ReserveGouoQuota(&charge))
+	require.NoError(t, DispatchGouoImageCharge(charge.ID, 1))
+	check := func(status string, cost, used int) {
+		t.Helper()
+		var row GouoImageCharge
+		var user User
+		var token Token
+		var channel Channel
+		require.NoError(t, db.First(&row, "id = ?", charge.ID).Error)
+		require.NoError(t, db.First(&user, 1).Error)
+		require.NoError(t, db.First(&token, 1).Error)
+		require.NoError(t, db.First(&channel, 1).Error)
+		require.Equal(t, status, row.Status)
+		require.Equal(t, cost, row.Quota)
+		require.InDelta(t, float64(cost)/100, row.PriceCNY, 1e-9)
+		require.Equal(t, 1000-cost, user.Quota)
+		require.Equal(t, 1000-cost, token.RemainQuota)
+		require.Equal(t, cost, token.UsedQuota)
+		require.Equal(t, used, user.UsedQuota)
+		require.EqualValues(t, used, channel.UsedQuota)
+	}
+	settle := func() error { return SettleGouoImageCharge(charge.ID, GouoChargeDispatched, nil, 3, 4) }
+	// 日志写入失败后，账本、账号和令牌都必须保留原始预扣，重试只退一次。
+	require.NoError(t, db.Callback().Create().Before("gorm:create").Register("fail_partial_log", func(tx *gorm.DB) {
+		if tx.Statement.Table == "logs" {
+			tx.AddError(errors.New("log unavailable"))
+		}
+	}))
+	require.Error(t, settle())
+	check(GouoChargeDispatched, 80, 0)
+	require.NoError(t, db.Callback().Create().Remove("fail_partial_log"))
+	require.Error(t, SettleGouoImageCharge(charge.ID, GouoChargeDispatched, nil, 0, 4))
+	check(GouoChargeDispatched, 80, 0)
+	results := make(chan error, 8)
+	for range 8 {
+		go func() { results <- settle() }()
+	}
+	for range 8 {
+		require.NoError(t, <-results)
+	}
+	check(GouoChargeSettled, 60, 60)
+	var logs []Log
+	require.NoError(t, db.Find(&logs).Error)
+	require.Len(t, logs, 1)
+	require.Equal(t, 60, logs[0].Quota)
+	require.EqualValues(t, 80, logs[0].Metadata.Data()["reserved_quota"])
+	require.EqualValues(t, 20, logs[0].Metadata.Data()["refunded_quota"])
+}
