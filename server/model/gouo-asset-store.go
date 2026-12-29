@@ -81,7 +81,7 @@ func SaveGouoAssetBytes(userID int, data []byte, originalName string, enforceQuo
 	var asset GouoAsset
 	deduplicated := false
 	// 进程内锁只管本实例；查重、写文件和建记录都在锁住用户行的事务里完成，
-	// 与回收站清理（同样先锁用户行、提交前删文件）在多实例共享素材目录时也互斥
+	// 与回收站清理（提交后重新锁用户行并检查路径）在多实例共享素材目录时也互斥
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Unscoped().Model(&User{}).Where("id = ?", userID).UpdateColumn("quota", gorm.Expr("quota")).Error; err != nil {
 			return err

@@ -264,3 +264,40 @@ func TestSaveGouoAssetChecksQuotaInsideTransaction(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, deduplicated)
 }
+
+func TestGouoPurgeOnlyRemovesCommittedUnusedFiles(t *testing.T) {
+	setupGouoCloudTestDB(t)
+	root := t.TempDir()
+	now := time.Now()
+	cutoff := now.Add(-GouoTrashRetention()).UnixMilli()
+	path := filepath.Join(root, "original.png")
+	require.NoError(t, os.WriteFile(path, []byte("original"), 0600))
+	asset := GouoAsset{ID: "original", UserID: 1, SHA256: "original", StoragePath: "original.png", UpdatedAt: cutoff - 1}
+	require.NoError(t, DB.Create(&asset).Error)
+	require.NoError(t, DB.Callback().Create().Before("gorm:create").Register("test:fail_pending", func(tx *gorm.DB) {
+		if tx.Statement.Schema.Name == "GouoPendingFile" {
+			tx.AddError(fmt.Errorf("模拟写入失败"))
+		}
+	}))
+	require.Error(t, purgeGouoUserTrash(1, cutoff, false, root))
+	require.NoError(t, DB.Callback().Create().Remove("test:fail_pending"))
+	require.NoError(t, DB.First(&asset).Error)
+	require.FileExists(t, path)
+	// 删除记录已提交但图片卷暂时不可用，稍后重试时同图已被重新上传。
+	require.Error(t, purgeGouoUserTrash(1, cutoff, false, filepath.Join(root, "offline")))
+	var pending []GouoPendingFile
+	require.NoError(t, DB.Find(&pending).Error)
+	require.Len(t, pending, 1)
+	asset.ID = "reuploaded"
+	asset.UpdatedAt = now.UnixMilli()
+	require.NoError(t, DB.Create(&asset).Error)
+	require.NoError(t, removePendingGouoFiles(1, root))
+	require.FileExists(t, path)
+	require.NoError(t, DB.Find(&pending).Error)
+	require.Empty(t, pending)
+	// 清理扫描之后用户被恢复，不能清空该用户的有效作品。
+	require.NoError(t, DB.Create(&GouoTask{ID: "restored", UserID: 1, ClientTaskID: "restored", Status: "done"}).Error)
+	require.NoError(t, purgeGouoUserTrash(1, cutoff, true, root))
+	require.NoError(t, DB.First(&GouoTask{}, "id = ?", "restored").Error)
+	require.FileExists(t, path)
+}

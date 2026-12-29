@@ -13,6 +13,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// 删除记录与待清理文件一起提交，文件系统错误或服务重启后可以继续清理。
+type GouoPendingFile struct {
+	ID          string `gorm:"type:char(32);primaryKey"`
+	UserID      int    `gorm:"index"`
+	StoragePath string `gorm:"type:varchar(500)"`
+}
+
 // GouoTrashRetention 回收站保留期：作品、画布、会话和收藏夹删除后保留到期再彻底清除，已删除账号的云端数据同样如此。
 // 天数在后台“光构设置”配置，默认 3 天
 func GouoTrashRetention() time.Duration {
@@ -39,6 +46,13 @@ func PurgeGouoTrash(now time.Time) error {
 		for _, id := range ids {
 			users[id] = true
 		}
+	}
+	var pending []int
+	if err := DB.Model(&GouoPendingFile{}).Distinct("user_id").Pluck("user_id", &pending).Error; err != nil {
+		return err
+	}
+	for _, id := range pending {
+		users[id] = true
 	}
 	orphanUsers, err := gouoOrphanAssetUsers(cutoff)
 	if err != nil {
@@ -118,12 +132,19 @@ func gouoOrphanAssetUsers(cutoff int64) ([]int, error) {
 func purgeGouoUserTrash(userID int, cutoff int64, all bool, root string) error {
 	// 与上传共用锁，删除文件也在锁内完成：否则锁释放后同一张图重新上传会写入新记录，随后文件被删掉
 	defer lockGouoAssets(userID)()
-	var fileErr error
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		// 与作品、文档保存一样先锁用户行，清理期间新增的图片引用会等清理结束后再确认归属；
 		// 必须是第一条语句，MySQL 的一致性快照才会在拿到锁之后建立。已删除账号也要锁，用 Unscoped
 		if err := tx.Unscoped().Model(&User{}).Where("id = ?", userID).UpdateColumn("quota", gorm.Expr("quota")).Error; err != nil {
 			return err
+		}
+		if all {
+			// 扫描到加锁之间账号可能已恢复，不能沿用之前的删除状态。
+			var count int64
+			if err := tx.Unscoped().Model(&User{}).Where("id = ? AND deleted_at < ?", userID, time.UnixMilli(cutoff)).Count(&count).Error; err != nil {
+				return err
+			}
+			all = count == 1
 		}
 		expired := func(model any) *gorm.DB {
 			query := tx.Model(model).Where("user_id = ?", userID)
@@ -225,17 +246,74 @@ func purgeGouoUserTrash(userID int, cutoff int64, all bool, root string) error {
 				delete(pathByID, id)
 			}
 		}
-		// 在提交前、仍持有用户行锁时删文件：上传也先锁用户行再查重写文件，多实例共享素材目录时不会删掉刚复用的文件。
-		// 单个文件删不掉只残留文件，记录照常删除，最后返回第一个错误
-		for _, path := range pathByID {
-			if err := os.Remove(filepath.Join(root, filepath.Clean(path))); err != nil && !errors.Is(err, os.ErrNotExist) && fileErr == nil {
-				fileErr = err
-			}
+		if len(pathByID) == 0 {
+			return nil
 		}
-		return nil
+		files := make([]GouoPendingFile, 0, len(pathByID))
+		for id, path := range pathByID {
+			files = append(files, GouoPendingFile{ID: id, UserID: userID, StoragePath: path})
+		}
+		return tx.CreateInBatches(&files, 250).Error
 	})
 	if err != nil {
 		return err
 	}
-	return fileErr
+	return removePendingGouoFiles(userID, root)
+}
+
+// 提交之后重新锁住账号，跳过期间又被上传的同路径图片。未完成的记录下次继续处理。
+func removePendingGouoFiles(userID int, root string) error {
+	var firstErr error
+	var cursor string
+	for {
+		var batch []GouoPendingFile
+		err := DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Unscoped().Model(&User{}).Where("id = ?", userID).UpdateColumn("quota", gorm.Expr("quota")).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_id = ? AND id > ?", userID, cursor).Order("id").Limit(250).Find(&batch).Error; err != nil || len(batch) == 0 {
+				return err
+			}
+			paths := make([]string, 0, len(batch))
+			for _, file := range batch {
+				paths = append(paths, file.StoragePath)
+			}
+			var live []string
+			if err := tx.Model(&GouoAsset{}).Where("user_id = ? AND storage_path IN ?", userID, paths).Pluck("storage_path", &live).Error; err != nil {
+				return err
+			}
+			keep := make(map[string]bool, len(live))
+			for _, path := range live {
+				keep[path] = true
+			}
+			dir, err := os.OpenRoot(root)
+			if err != nil {
+				return err
+			}
+			defer dir.Close()
+			done := make([]string, 0, len(batch))
+			for _, file := range batch {
+				if !keep[file.StoragePath] {
+					if err := dir.Remove(file.StoragePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+						if firstErr == nil {
+							firstErr = err
+						}
+						continue
+					}
+				}
+				done = append(done, file.ID)
+			}
+			if len(done) == 0 {
+				return nil
+			}
+			return tx.Where("user_id = ? AND id IN ?", userID, done).Delete(&GouoPendingFile{}).Error
+		})
+		if err != nil {
+			return err
+		}
+		if len(batch) < 250 {
+			return firstErr
+		}
+		cursor = batch[len(batch)-1].ID
+	}
 }
