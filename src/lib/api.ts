@@ -14,7 +14,7 @@ import {
   normalizeBase64Image,
   pickActualParams,
 } from './imageApiShared'
-import { createBackendSettings, isInvalidBackendTokenError } from './gouoBackend'
+import { backendRequest, createBackendSettings, isInvalidBackendTokenError } from './gouoBackend'
 
 export type { CallApiOptions, CallApiResult } from './imageApiShared'
 
@@ -105,6 +105,27 @@ async function parseImagesResponse(payload: ImageApiResponse, mime: string, sign
     actualParamsList: images.map(() => actualParams),
     revisedPrompts,
     ...(rawImageUrls.length ? { rawImageUrls } : {}),
+  }
+}
+
+// 只读一次。仅后端明确退款才返回 null，查不到记录不能当作已退款。
+export async function readBatchOutput(requestId: string, format: string): Promise<CallApiResult | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30_000)
+  try {
+    const data = await backendRequest<{ status: string; recoverable?: boolean; result?: ImageApiResponse }>(
+      `/api/gouo/image-results?client_request_id=${encodeURIComponent(requestId)}`,
+      { method: 'GET', signal: controller.signal },
+    )
+    if (data.recoverable && data.result) {
+      const result = await parseImagesResponse(data.result, MIME_MAP[format] || 'image/png', controller.signal)
+      if (result.images.length !== 1) throw new Error('原请求返回的图片数量异常，请核对作品')
+      return result
+    }
+    if (data.status === 'refunded') return null
+    throw new Error('尚未确认退款，请稍后查看使用记录')
+  } finally {
+    clearTimeout(timer)
   }
 }
 

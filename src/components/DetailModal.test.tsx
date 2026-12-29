@@ -22,6 +22,7 @@ vi.mock('../store', () => ({
   editOutputs: vi.fn(),
   removeTask: vi.fn(),
   retryTask: vi.fn(),
+  retryFailedImages: vi.fn(),
   executeTask: vi.fn(),
   toggleTaskFavorite: vi.fn(),
 }))
@@ -57,6 +58,17 @@ it('keeps internal-looking sentences in the original prompt and only cleans the 
   expect(markup).toContain('模型改写后的提示词')
   expect(markup).toContain('一只橘猫')
   expect(markup).not.toContain('Requested output image size: 1024x1024.')
+})
+
+it('offers separate missing-only and full reruns only for partial batches', () => {
+  const original = task('分组', '第一张')
+  state.tasks = [{ ...original, params: { ...DEFAULT_PARAMS, n: 2 }, outputErrors: [{ requestIndex: 1, error: '失败' }] }]
+  const markup = renderToStaticMarkup(<DetailModal />)
+  expect(markup).toContain('仅补失败图')
+  expect(markup).toContain('重新生成整组')
+  expect(markup).toContain('复用配置')
+  state.tasks = [original]
+  expect(renderToStaticMarkup(<DetailModal />)).not.toContain('仅补失败图')
 })
 
 it('hides a revised prompt that only appends an upstream parameter sentence', () => {

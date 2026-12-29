@@ -1,12 +1,30 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { callImageApi } from './api'
+import { callImageApi, readBatchOutput } from './api'
 
 describe('callImageApi', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('only marks explicit refunds as eligible and never posts while looking up missing outputs', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    for (const status of ['reserved', 'dispatched', 'settled', 'review']) {
+      fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { status } }))
+      await expect(readBatchOutput('batch:1', 'png')).rejects.toThrow()
+    }
+    fetchMock.mockResolvedValueOnce(Response.json({ success: false }, { status: 404 }))
+    await expect(readBatchOutput('batch:1', 'png')).rejects.toThrow()
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { status: 'refunded' } }))
+    expect(await readBatchOutput('batch:1', 'png')).toBeNull()
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, data: { status: 'settled', recoverable: true, result: { data: [{ b64_json: 'aW1hZ2U=' }] } } }))
+    expect((await readBatchOutput('batch:1', 'png'))?.images).toEqual(['data:image/png;base64,aW1hZ2U='])
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(String(url)).toContain('/api/gouo/image-results?client_request_id=batch%3A1')
+      expect(init).toMatchObject({ method: 'GET', credentials: 'include', cache: 'no-store' })
+    }
   })
 
   it('keeps the task model and quoted price when refreshing a backend token', async () => {

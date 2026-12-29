@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
-import { useStore, getCachedImage, ensureImageCached, reuseConfig, editOutputs, removeTask, retryTask, executeTask, toggleTaskFavorite } from '../store'
+import { useStore, getCachedImage, ensureImageCached, reuseConfig, editOutputs, removeTask, retryTask, retryFailedImages, executeTask, toggleTaskFavorite } from '../store'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import { useTooltip } from '../hooks/useTooltip'
@@ -976,6 +976,27 @@ export default function DetailModal() {
           </div>
 
           {/* 操作按钮 */}
+          {task.status === 'done' && !task.cloudHiddenAt && task.outputImages.length > 0 && Boolean(task.outputErrors?.length) && (
+            <div className="mb-3 flex flex-wrap gap-2 text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  void retryFailedImages(task)
+                  setDetailTaskId(null)
+                }}
+                className="flex-1 whitespace-nowrap rounded-xl bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700"
+              >
+                仅补失败图
+              </button>
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="flex-1 whitespace-nowrap rounded-xl border border-gray-300 px-3 py-2 text-gray-700 hover:bg-gray-50 dark:border-white/20 dark:text-gray-200 dark:hover:bg-white/10"
+              >
+                重新生成整组
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-4 sm:flex md:grid gap-2 pt-4 border-t border-gray-100 dark:border-white/[0.08]">
             <button
               onClick={handleReuse}

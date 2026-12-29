@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { TaskRecord } from '../types'
-import { useStore, ensureImageThumbnailCached, subscribeImageThumbnail, retryTask, toggleTaskFavorite } from '../store'
+import { useStore, ensureImageThumbnailCached, subscribeImageThumbnail, retryTask, retryFailedImages, toggleTaskFavorite } from '../store'
 import { formatImageRatio } from '../lib/size'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
 import { useImageModels } from '../hooks/useImageModels'
@@ -387,9 +387,13 @@ export default function TaskCard({
     hour: '2-digit',
     minute: '2-digit',
   })
-  const showRetry = task.status === 'error' || settings.alwaysShowRetryButton
+  const canSupplement = hasPartialOutputFailure && outputSuccessCount > 0 && !task.cloudHiddenAt
+  const showRetry = canSupplement || task.status === 'error' || settings.alwaysShowRetryButton
+  const retryLabel = canSupplement ? '仅补失败图' : '重试任务'
+  const handleRetry = () => canSupplement ? retryFailedImages(task) : retryTask(task)
   const sheetActions: SheetAction[] = [
-    ...(showRetry ? [{ label: '重试任务', icon: <RetryIcon className="h-5 w-5" />, onClick: () => retryTask(task) }] : []),
+    ...(showRetry ? [{ label: retryLabel, icon: <RetryIcon className="h-5 w-5" />, onClick: handleRetry }] : []),
+    ...(canSupplement ? [{ label: '重新生成整组', icon: <RetryIcon className="h-5 w-5" />, onClick: () => retryTask(task) }] : []),
     { label: task.isFavorite ? '取消收藏' : '收藏', icon: <FavoriteIcon filled={task.isFavorite} className="h-5 w-5 text-yellow-500" />, onClick: () => void toggleTaskFavorite(task.id) },
     { label: '复用配置', icon: <ReuseIcon className="h-5 w-5" />, onClick: onReuse },
     { label: '编辑输出', icon: <EditIcon className="h-5 w-5" />, onClick: onEditOutputs, disabled: !task.outputImages?.length },
@@ -585,8 +589,8 @@ export default function TaskCard({
         >
         {showRetry && (
           <TaskActionButton
-            tooltip="重试任务"
-            onClick={() => retryTask(task)}
+            tooltip={retryLabel}
+            onClick={handleRetry}
             className="p-1.5 rounded-md text-white/85 hover:bg-white/15 hover:text-blue-300 transition"
           >
             <RetryIcon className="w-4 h-4" />
@@ -663,6 +667,7 @@ export default function TaskCard({
       {/* 提示词与参数 */}
       <div className="flex min-w-0 flex-col gap-1.5 p-2.5">
         <p className="min-h-[2.5rem] text-xs leading-5 text-gray-700 line-clamp-2 dark:text-gray-300">
+          {task.supplementFor && <span className="mr-1 font-medium text-blue-600 dark:text-blue-400">补图</span>}
           {task.prompt || '(无提示词)'}
         </p>
         <time dateTime={createdAt.toISOString()} className="text-xs leading-4 text-gray-500 dark:text-gray-400">

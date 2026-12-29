@@ -108,6 +108,7 @@ function getTaskResultMeta(task: TaskRecord) {
   return {
     source: task.source,
     requestId: task.requestId,
+    supplementFor: task.supplementFor,
     gouoPriceVersion: task.gouoPriceVersion,
     gouoPriceCNY: task.gouoPriceCNY,
     actualParams: task.actualParams,
@@ -142,6 +143,7 @@ async function serverTaskToLocal(task: GouoCloudTask): Promise<TaskRecord> {
     prompt: task.prompt,
     source: meta.source && typeof meta.source === 'object' && ['generate', 'canvas', 'agent'].includes(String((meta.source as Record<string, unknown>).kind)) ? meta.source as TaskRecord['source'] : undefined,
     requestId: typeof meta.requestId === 'string' ? meta.requestId : task.client_task_id,
+    supplementFor: typeof meta.supplementFor === 'string' ? meta.supplementFor : undefined,
     params: task.params as unknown as TaskParams,
     apiModel: task.model,
     gouoPriceVersion: typeof meta.gouoPriceVersion === 'string' ? meta.gouoPriceVersion : undefined,

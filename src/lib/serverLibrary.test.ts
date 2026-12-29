@@ -84,6 +84,18 @@ describe('server library', () => {
     expect(backend.putCloudTask).not.toHaveBeenCalled()
   })
 
+  it('preserves the original batch link when syncing a supplement', async () => {
+    const backend = await import('./gouoBackend')
+    const library = await import('./serverLibrary')
+    pages.visible = [cloudTask({ result_meta: { supplementFor: 'original', requestId: 'supplement:original' } })]
+    await library.startServerLibrary()
+    expect(state.tasks[0].supplementFor).toBe('original')
+    await library.recordServerTask('task-1')
+    expect(backend.patchCloudTaskMeta).toHaveBeenCalledWith('task-1', expect.objectContaining({
+      result_meta: expect.objectContaining({ supplementFor: 'original', requestId: 'supplement:original' }),
+    }))
+  })
+
   it('sends the original request positions when part of a batch failed', async () => {
     const backend = await import('./gouoBackend')
     const library = await import('./serverLibrary')

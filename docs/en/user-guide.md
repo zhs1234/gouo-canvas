@@ -232,7 +232,15 @@ Try PNG, JPEG, or WebP, or reduce the number or size of images. When using a mas
 
 ### Timeout or failed generation
 
-A request that does not return an image is refunded automatically; check the point history under **用户中心 → 使用记录**. Retrying creates a new paid request.
+Check refunds and charges under **用户中心 → 使用记录**. For an interrupted single image, try **取回结果** first. This only retrieves an existing result.
+
+For a partially successful batch, open the work details.
+
+- **仅补失败图** checks the missing positions. Existing results return to their original positions without a new charge. Once all remaining missing requests show confirmed refunds, review the count and cost. Confirming creates a separate work marked **补图**. Retry from that work if necessary.
+- **重新生成整组** creates new paid requests for every position, including successful images.
+- **复用配置** copies the settings for editing before submission.
+
+If a request is pending, missing or has no confirmed refund, the missing-only flow pauses without charging. Check again later.
 
 ### A finished image is missing on another device
 

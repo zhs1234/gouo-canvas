@@ -40,10 +40,10 @@ import { addTaskReferencedImageIds } from './lib/taskImages'
 import { callImageApi } from './lib/api'
 import { showBrowserNotification } from './lib/browserNotification'
 import { normalizeTaskParams } from './lib/paramCompatibility'
-import { getTransparentTaskFields, removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
+import { removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { blobToDataUrl } from './lib/dataUrl'
 import { readReferenceImageFile } from './lib/inputValidation'
-import { getCachedBackendStatus, getImageModelQuote, getImagePrice, getTrashRetentionDays, GouoPriceChangedError, isSkillImportEnabled, isSkillsEnabled, refreshBackendStatus } from './lib/gouoBackend'
+import { getCachedBackendStatus, getTrashRetentionDays, isSkillImportEnabled, isSkillsEnabled, refreshBackendStatus } from './lib/gouoBackend'
 import { matchRestoredSkillIds, prefixedSkillId, restoredSkillId } from './lib/skills/matchRestoredSkillIds'
 import { formatExportFileTime } from './lib/exportFileName'
 import { getActionableErrorMessage, isBalanceError, requestUserCenter } from './lib/userGuidance'
@@ -51,7 +51,6 @@ import { taskHasOutputErrors, taskMatchesFilterStatus, type TaskFilterStatus, ty
 import { isRecord, normalizeInputImages, normalizeMaskDraft } from './lib/storeInputNormalization'
 import { getLoadedStorageName } from './lib/storageScope'
 import { getDocumentImageIds } from './lib/documentAssets'
-import { formatPoints } from './lib/accountUsage'
 
 export { taskHasOutputErrors, taskMatchesFilterStatus, taskMatchesSearchQuery, type TaskFilterStatus } from './lib/taskFilters'
 
@@ -1149,7 +1148,7 @@ export async function initStore() {
 /** 提交新任务 */
 export { submitTask } from './lib/imageTasks'
 
-async function storeTaskOutputImages(task: TaskRecord, images: string[]) {
+export async function storeTaskOutputImages(task: TaskRecord, images: string[]) {
   const outputIds: string[] = []
   const outputDataUrls: string[] = []
   const outputImageSizes: Array<{ width?: number; height?: number }> = []
@@ -1197,7 +1196,7 @@ async function storeTaskOutputImages(task: TaskRecord, images: string[]) {
   }
 }
 
-async function deleteUnreferencedImageIds(imageIds: Iterable<string>) {
+export async function deleteUnreferencedImageIds(imageIds: Iterable<string>) {
   const candidates = Array.from(new Set(Array.from(imageIds).filter(Boolean)))
   if (candidates.length === 0) return
 
@@ -1582,68 +1581,7 @@ export async function deleteFavoriteCollection(collectionId: string, deleteTasks
   useStore.getState().showToast(`已删除收藏夹「${collection.name}」`, 'success')
 }
 
-/** 重试失败的任务：创建新任务并执行 */
-export async function retryTask(task: TaskRecord, priceConfirmed = false) {
-  const { settings } = useStore.getState()
-  const model = task.apiModel || settings.model
-  let quote: Awaited<ReturnType<typeof getImageModelQuote>>
-  try {
-    quote = await getImageModelQuote(model, task.inputImageIds.length, Boolean(task.maskImageId), task.params.n, task.gouoPriceVersion, task.params)
-  } catch (err) {
-    if (err instanceof GouoPriceChangedError) {
-      useStore.getState().setConfirmDialog({
-        title: '确认重试价格',
-        message: `模型「${err.quote.id}」按原参数当前价格为 ${formatPoints(getImagePrice(err.quote, { ...task.params, n: 1 }))}/张。重试会新建 ${task.params.n} 次单图请求，全部成功预计扣费 ${formatPoints(getImagePrice(err.quote, task.params))}。${task.outputImages.length > 0 && task.outputErrors?.length ? '本次会重新生成整组图片，包含已经成功的图片，不是仅补失败项。' : ''}原任务可能已扣费，请先在用户中心的使用记录核对。是否按此价格重试？`,
-        confirmText: '按当前价格重试',
-        action: () => retryTask({ ...task, gouoPriceVersion: err.quote.price_version }, true),
-      })
-      return
-    }
-    useStore.getState().showToast(err instanceof Error ? err.message : String(err), 'error')
-    return
-  }
-  if (!priceConfirmed) {
-    useStore.getState().setConfirmDialog({
-      title: '确认付费重试',
-      message: `将新建 ${task.params.n} 次单图请求，全部成功预计扣费 ${formatPoints(getImagePrice(quote, task.params))}。${task.outputImages.length > 0 && task.outputErrors?.length ? '本次会重新生成整组图片，包含已经成功的图片，不是仅补失败项。' : ''}原任务可能已扣费，请先在用户中心的使用记录核对；本次重试不会恢复原任务结果。`,
-      confirmText: '新建付费请求',
-      action: () => retryTask(task, true),
-    })
-    return
-  }
-  // 沿用原任务的透明背景方式；原任务用原生透明但模型已不支持时改用客户端抠图
-  const transparent = getTransparentTaskFields(normalizeTaskParams(task.params), task.prompt.trim(), Boolean(task.nativeTransparent && quote.transparent))
-  const taskParams = transparent.params
-  const taskId = crypto.randomUUID()
-  const newTask: TaskRecord = {
-    id: taskId,
-    source: task.source,
-    requestId: taskId,
-    prompt: task.prompt,
-    params: taskParams,
-    apiModel: model,
-    gouoPriceVersion: quote.price_version,
-    gouoPriceCNY: getImagePrice(quote, { ...taskParams, n: 1 }),
-    inputImageIds: [...task.inputImageIds],
-    maskTargetImageId: task.maskTargetImageId ?? null,
-    maskImageId: task.maskImageId ?? null,
-    transparentOutput: transparent.transparentOutput,
-    transparentPrompt: transparent.transparentPrompt,
-    nativeTransparent: transparent.nativeTransparent,
-    outputImages: [],
-    status: 'running',
-    error: null,
-    createdAt: Date.now(),
-    finishedAt: null,
-    elapsed: null,
-  }
-
-  const latestTasks = useStore.getState().tasks
-  useStore.getState().setTasks([newTask, ...latestTasks])
-  await putTask(newTask)
-
-  executeTask(taskId)
-}
+export { retryTask, retryFailedImages } from './lib/taskRetry'
 
 /** 复用配置 */
 export async function reuseConfig(task: TaskRecord) {

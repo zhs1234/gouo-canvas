@@ -62,6 +62,8 @@ type TaskStatus = 'running' | 'done' | 'error'
 export interface TaskRecord {
   source?: { kind: 'generate' | 'canvas' | 'agent'; projectId?: string; nodeId?: string; conversationId?: string }
   requestId?: string
+  /** 只补失败图时关联原作品，防止从原卡片重复下单 */
+  supplementFor?: string
   id: string
   prompt: string
   params: TaskParams

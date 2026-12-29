@@ -17,10 +17,10 @@ vi.mock('./lib/db', () => {
     getAllSkills: async () => [],
     getAllSkillIds: vi.fn(async () => []),
     putSkill: async () => {},
-    putTask: async (task: TaskRecord) => {
+    putTask: vi.fn(async (task: TaskRecord) => {
       tasks.set(task.id, task)
       return task.id
-    },
+    }),
     importTaskData: vi.fn(async (addedTasks: TaskRecord[], addedImages: StoredImage[], addedThumbnails: StoredImageThumbnail[]) => {
       for (const image of addedImages) {
         if (images.has(image.id) && images.get(image.id)?.dataUrl !== image.dataUrl) throw new Error('图片 ID 冲突')
@@ -79,6 +79,7 @@ vi.mock('./lib/db', () => {
   }
 })
 vi.mock('./lib/api', () => ({
+  readBatchOutput: vi.fn(),
   callImageApi: vi.fn(async () => ({
     images: [],
     actualParams: {},
@@ -93,7 +94,7 @@ vi.mock('./lib/transparentImage', async (importOriginal) => ({
 import { clearImages, clearTasks, getAllTasks, getImage, importTaskData, putImage, putTask as putDbTask } from './lib/db'
 import { buildTransparentPrompt, removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { refreshBackendStatus } from './lib/gouoBackend'
-import { clearFailedTasks, deleteFavoriteCollection, editOutputs, getErrorToastMessage, getPersistedState, importData, initStore, markInterruptedOpenAIRunningTasks, retryTask, reuseConfig, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, toggleTaskFavorite, useStore } from './store'
+import { clearFailedTasks, deleteFavoriteCollection, editOutputs, getErrorToastMessage, getPersistedState, importData, initStore, markInterruptedOpenAIRunningTasks, retryFailedImages, retryTask, reuseConfig, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, toggleTaskFavorite, useStore } from './store'
 
 const imageA = { id: 'image-a', dataUrl: 'data:image/png;base64,a' }
 const imageB = { id: 'image-b', dataUrl: 'data:image/png;base64,b' }
@@ -179,11 +180,13 @@ describe('product model task snapshots', () => {
   it('retries with the transparent method the original task used', async () => {
     const { callImageApi } = await import('./lib/api')
     const params = { ...DEFAULT_PARAMS, transparent_output: true }
-    await retryTask(task({ apiModel: 'image-c', gouoPriceVersion: 'quote-c', params, nativeTransparent: true, status: 'error' }), true)
+    await retryTask(task({ apiModel: 'image-c', gouoPriceVersion: 'quote-c', params, nativeTransparent: true, status: 'error' }))
+    await vi.mocked(useStore.getState().setConfirmDialog).mock.calls.slice(-1)[0]?.[0]?.action?.()
     expect(useStore.getState().tasks[0]).toMatchObject({ nativeTransparent: true })
     expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ prompt: 'prompt', background: 'transparent' })
     // 旧任务用客户端抠图，换到支持原生透明的模型重试仍沿用抠图
-    await retryTask(task({ id: 'task-b', apiModel: 'image-c', gouoPriceVersion: 'quote-c', params, transparentOutput: true, status: 'error' }), true)
+    await retryTask(task({ id: 'task-b', apiModel: 'image-c', gouoPriceVersion: 'quote-c', params, transparentOutput: true, status: 'error' }))
+    await vi.mocked(useStore.getState().setConfirmDialog).mock.calls.slice(-1)[0]?.[0]?.action?.()
     expect(useStore.getState().tasks[0]).toMatchObject({ transparentOutput: true, transparentPrompt: buildTransparentPrompt('prompt') })
     expect(vi.mocked(callImageApi).mock.calls[1][0]).not.toHaveProperty('background')
   })
@@ -312,6 +315,111 @@ describe('product model task snapshots', () => {
     expect(callImageApi).not.toHaveBeenCalled()
     expect(useStore.getState().tasks).toEqual([])
     expect(useStore.getState().setConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: '确认重试价格', message: expect.stringContaining('50 积分') }))
+  })
+
+  function batch(indices = [1], outputs = ['a', 'c', 'd']) {
+    const original = task({
+      requestId: 'original', apiModel: 'image-a', gouoPriceVersion: 'quote-a',
+      params: { ...DEFAULT_PARAMS, n: 4 }, outputImages: outputs,
+      outputErrors: indices.map((requestIndex) => ({ requestIndex, error: '失败' })),
+    })
+    useStore.setState({ tasks: [original] })
+    return original
+  }
+
+  const dialog = () => vi.mocked(useStore.getState().setConfirmDialog).mock.calls.slice(-1)[0]?.[0]
+
+  it('charges only for the refunded slot once, even on double click', async () => {
+    const { callImageApi, readBatchOutput } = await import('./lib/api')
+    const original = batch()
+    vi.mocked(readBatchOutput).mockResolvedValueOnce(null)
+    await Promise.all([retryFailedImages(original), retryFailedImages(original)])
+    expect(readBatchOutput).toHaveBeenCalledWith('original:1', original.params.output_format)
+    expect(callImageApi).not.toHaveBeenCalled()
+    const confirm = dialog()
+    expect(confirm?.message).toContain('仅补第 2 张')
+    expect(confirm?.message).toContain('全部成功预计扣费 10 积分')
+    await Promise.all([confirm?.action?.(), confirm?.action?.()])
+    await retryFailedImages(original)
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    const [next, previous] = useStore.getState().tasks
+    expect(next).toMatchObject({ supplementFor: original.id, params: { n: 1 }, requestId: 'supplement:task-a' })
+    expect(next.requestId).not.toBe(original.requestId)
+    expect(previous.outputImages).toEqual(['a', 'c', 'd'])
+  })
+
+  it('restores missing images in slot order and only quotes the remaining refund', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    const original = batch([3, 0, 2], ['b'])
+    vi.mocked(readBatchOutput)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ images: ['image-c'], actualParams: { size: '1024x1024' } })
+      .mockResolvedValueOnce({ images: ['image-d'], revisedPrompts: ['改写 D'] })
+    await retryFailedImages(original)
+    const [restored] = useStore.getState().tasks
+    const [b, c, d] = restored.outputImages
+    expect(b).toBe('b')
+    expect((await getImage(c))?.dataUrl).toBe('image-c')
+    expect((await getImage(d))?.dataUrl).toBe('image-d')
+    expect(restored.revisedPromptByImage?.[d]).toBe('改写 D')
+    expect(restored.actualParamsByImage?.[c]?.size).toBe('1024x1024')
+    expect(restored.outputErrors).toEqual([{ requestIndex: 0, error: '失败' }])
+    expect(dialog()?.message).toContain('仅补第 1 张')
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+
+  it('restores an already paid slot without a new task or payment prompt', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    vi.mocked(readBatchOutput).mockResolvedValueOnce({ images: ['recovered'] })
+    await retryFailedImages(batch())
+    const [result] = useStore.getState().tasks
+    expect(result.outputErrors).toBeUndefined()
+    expect(result.outputImages).toHaveLength(4)
+    expect((await getImage(result.outputImages[1]))?.dataUrl).toBe('recovered')
+    expect(await getAllTasks()).toEqual([result])
+    expect(dialog()).toBeUndefined()
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+
+  it('blocks unknown states and malformed indices without offering a full paid fallback', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    vi.mocked(readBatchOutput).mockRejectedValueOnce(new Error('超时'))
+    await retryFailedImages(batch())
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('尚未确认退款'), 'error')
+    const calls = vi.mocked(readBatchOutput).mock.calls.length
+    await retryFailedImages(batch([1, 1], ['a', 'd']))
+    await retryFailedImages(batch([4]))
+    expect(readBatchOutput).toHaveBeenCalledTimes(calls)
+    expect(dialog()).toBeUndefined()
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+
+  it('keeps the missing count when the price changes during confirmation', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    vi.mocked(readBatchOutput).mockResolvedValueOnce(null)
+    await retryFailedImages(batch())
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: [{ ...models[0], price_cny: 0.5, price_version: 'new' }] })))
+    await dialog()?.action?.()
+    expect(dialog()?.message).toContain('仅补第 2 张')
+    expect(dialog()?.message).toContain('全部成功预计扣费 50 积分')
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+
+  it('does not dispatch on a changed account or on a failed local write', async () => {
+    const { readBatchOutput, callImageApi } = await import('./lib/api')
+    const scope = await import('./lib/storageScope')
+    const original = batch()
+    vi.mocked(readBatchOutput).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    await retryFailedImages(original)
+    vi.spyOn(scope, 'isStorageScopeCurrent').mockReturnValueOnce(false)
+    await dialog()?.action?.()
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('账号已切换'), 'error')
+    await retryFailedImages(original)
+    vi.mocked(putDbTask).mockRejectedValueOnce(new Error('无法保存'))
+    await dialog()?.action?.()
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith('无法保存', 'error')
+    expect(useStore.getState().tasks).toEqual([original])
+    expect(callImageApi).not.toHaveBeenCalled()
   })
 
   it('preserves billing guidance when a running backend task is interrupted', () => {
