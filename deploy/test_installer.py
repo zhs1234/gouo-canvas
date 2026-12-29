@@ -15,7 +15,7 @@ class WizardTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.data = {'admin': 'shawn_1', 'domain': 'Canvas.Example.com', 'password': 'example-test-PW-9876'}
+        self.data = {'engine': 'docker', 'admin': 'shawn_1', 'domain': 'Canvas.Example.com', 'password': 'example-test-PW-9876'}
         self.cfg = app.validate(self.data)
         self.patch('STATE', Path(tmp.name) / 'state')
         self.patch('LOG', Path(tmp.name) / 'log')
@@ -27,7 +27,7 @@ class WizardTests(unittest.TestCase):
         return change.start()
 
     def test_validate(self):
-        self.assertEqual(self.cfg, {'admin': 'shawn_1', 'domain': 'canvas.example.com'})
+        self.assertEqual(self.cfg, {'admin': 'shawn_1', 'domain': 'canvas.example.com', 'engine': 'docker'})
         for field, value in [('admin', 'user;exit'), ('admin', '1'), ('domain', 'https://abc.cn'),
                              ('domain', 'test.cn\nPORT=80'), ('domain', '127.0.0.1'), ('password', 'short'),
                              ('password', 'x' * 20), ('password', None)]:

@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"net"
 	"one-api/cli"
 	"one-api/common"
 	"one-api/common/cache"
@@ -151,7 +152,8 @@ func initHttpServer() {
 	router.SetRouter(server, buildFS, indexPage)
 	port := viper.GetString("port")
 
-	err = server.Run(":" + port)
+	// 原生安装由独立的前台服务对外提供访问，管理端只监听回环地址。
+	err = server.Run(net.JoinHostPort(viper.GetString("gouo_listen_host"), port))
 	if err != nil {
 		logger.FatalLog("failed to start HTTP server: " + err.Error())
 	}

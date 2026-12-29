@@ -17,6 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# -I 模式下只加载本安装包中的模块。
+sys.path.insert(0, str(ROOT / 'deploy'))
+import native
+
 STATE = Path('/etc/gouo')
 LOG = Path('/var/log/gouo-install.log')
 PORT = 18760
@@ -43,7 +47,7 @@ def distro():
     return dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().replace('"', '').splitlines() if '=' in line)
 
 
-def check_host():
+def check_host(engine='docker', resume=False):
     release = distro()
     supported = release.get('ID') in ('ubuntu', 'debian') and bool(re.fullmatch('[a-z]+', release.get('VERSION_CODENAME', '')))
     checks = [['操作系统', release.get('PRETTY_NAME', '未知系统'), 'ok' if supported else 'error']]
@@ -51,7 +55,9 @@ def check_host():
     free = shutil.disk_usage('/var/lib').free / 1024**3
     checks += [['可用磁盘', f'{free:.1f} GB · 建议 15 GB 以上', 'ok' if free >= 15 else 'warn'],
                ['系统内存', f'{mem:.1f} GB · 建议 4 GB 以上', 'ok' if mem >= 3.7 else 'warn']]
-    if not shutil.which('docker'):
+    if engine == 'native':
+        checks.extend(native.checks(ROOT, resume))
+    elif not shutil.which('docker'):
         checks.append(['Docker 与 Compose', '安装时自动配置', 'warn'])
     else:
         try:
@@ -121,7 +127,10 @@ def validate(data):
         raise ValueError('管理员名以字母开头，使用 3–12 位字母、数字、下划线或短横线')
     if not re.fullmatch(r'[!-~]{16,20}', password) or len(set(password)) < 6:
         raise ValueError('密码需为 16–20 位可打印英文字符，不能包含空格，至少包含 6 种不同字符')
-    return {'domain': domain, 'admin': user}
+    engine = data.get('engine')
+    if engine not in ('native', 'docker'):
+        raise ValueError('安装方式无效')
+    return {'domain': domain, 'admin': user, 'engine': engine}
 
 
 def existing():
@@ -130,17 +139,25 @@ def existing():
     for name in ('setup.json', 'app.env', 'first-password'):
         if not (STATE / name).is_file():
             raise ValueError('配置不完整，已停止。请检查 /etc/gouo，切勿删除已有数据卷。')
-    return json.loads((STATE / 'setup.json').read_text())
+    saved = json.loads((STATE / 'setup.json').read_text())
+    # 第一版只有 Docker 模式，旧配置不包含 engine 字段。
+    if not isinstance(saved, dict) or saved.get('engine', 'docker') not in ('native', 'docker'):
+        raise ValueError('安装方式配置无效，已停止。请检查 /etc/gouo/setup.json。')
+    return saved
 
 
 def provision(config, password):
     # 独立目录原子落盘。重试时绝不轮换数据库密码、会话密钥或初始账号。
     domain = config['domain']
-    env = {'PUBLIC_PORT': '127.0.0.1:8080', 'BACKEND_ADMIN_PORT': '3000',
-           'GOUO_INITIAL_ADMIN': config['admin'], 'GOUO_DOMAIN': domain,
-           'SESSION_COOKIE_SECURE': 'true' if domain else 'false',
-           'COMPOSE_PROFILES': 'https' if domain else ''}
-    for key in ('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'SESSION_SECRET', 'USER_TOKEN_SECRET'):
+    env = {'GOUO_INITIAL_ADMIN': config['admin'], 'SESSION_COOKIE_SECURE': 'true' if domain else 'false'}
+    keys = ['SESSION_SECRET', 'USER_TOKEN_SECRET']
+    if config.get('engine') == 'native':
+        env.update(native.environment())
+    else:
+        env.update(PUBLIC_PORT='127.0.0.1:8080', BACKEND_ADMIN_PORT='3000', GOUO_DOMAIN=domain,
+                   COMPOSE_PROFILES='https' if domain else '')
+        keys.extend(['MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD'])
+    for key in keys:
         env[key] = secrets.token_hex(32)
     with tempfile.TemporaryDirectory(dir=STATE.parent) as tmp:
         path = Path(tmp)
@@ -152,8 +169,8 @@ def provision(config, password):
         path.rename(STATE)
 
 
-def preflight(domain, resume):
-    problems = [label + ' · ' + msg for label, msg, level in check_host() if level == 'error']
+def preflight(domain, resume, engine='docker'):
+    problems = [label + ' · ' + msg for label, msg, level in check_host(engine, resume) if level == 'error']
     if problems:
         raise ValueError('，'.join(problems))
     if domain:
@@ -163,7 +180,7 @@ def preflight(domain, resume):
             raise ValueError('域名还不能解析，请先配置 DNS')
     if resume:
         return
-    if shutil.which('docker'):
+    if engine == 'docker' and shutil.which('docker'):
         label = 'label=com.docker.compose.project=gouo'
         if (run('docker', 'ps', '-aq', '--filter', label, capture=True)
                 or any(name.startswith('gouo_') for name in run('docker', 'volume', 'ls', '-q', capture=True).splitlines())):
@@ -177,7 +194,7 @@ def preflight(domain, resume):
 
 
 def probe(port, path, domain=''):
-    # 域名模式直连本机 Caddy，同时校验域名证书，避免误测到其他服务器。
+    # 域名模式直连本机网关，同时校验域名证书，避免误测到其他服务器。
     conn = http.client.HTTPConnection('127.0.0.1', port, timeout=6)
     try:
         if domain:
@@ -207,48 +224,64 @@ def verify(domain=''):
         time.sleep(3)
     if domain:
         raise ValueError('HTTPS 尚未就绪。请检查域名 A/AAAA 记录、80/443 端口和防火墙，再重试。')
-    raise ValueError('首页、API 或管理端未通过本机检查，请检查容器日志')
+    raise ValueError('首页、API 或管理端未通过本机检查，请检查服务日志')
+
+
+def install_docker_services(config):
+    domain = config['domain']
+    run(*compose('config', '--quiet'))
+    progress['stage'] = 2
+    # 分开构建，降低小内存服务器的峰值。
+    for service in ('web', 'backend'):
+        run(*compose('build', service), timeout=5400)
+    progress['stage'] = 3
+    up = ['up', '-d', '--wait', '--wait-timeout', '360', '--no-build']
+    run(*compose(*up, 'db', 'redis'))
+    progress['stage'] = 4
+    run(*compose(*up, 'backend'))
+    # 重试时后端 IP 可能变化，重新创建 Nginx 刷新解析结果。
+    run(*compose(*up, '--force-recreate', '--no-deps', 'web'))
+    progress['stage'] = 5
+    verify()
+    username = run(*compose('exec', '-T', 'db', 'sh', '-ec',
+                            'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -ugouo -N -B gouo -e "SELECT username FROM users WHERE role=100 ORDER BY id LIMIT 1"'),
+                   capture=True)
+    if username != config['admin']:
+        raise ValueError('数据库中的初始管理员与配置不符，已停止开放站点')
+    run(*compose('exec', '-T', 'backend', 'sh', '-ec', 'test -w /data && mkdir -p /data/gouo-assets && test -w /data/gouo-assets'))
+    # MySQL 初始化完成，今后重启只使用数据库中的密码哈希。
+    (STATE / 'first-password').write_text('')
+    if domain:
+        progress['stage'] = 6
+        run(*compose(*up, 'gateway'))
+        verify(domain)
 
 
 def install(config, password):
     global deadline
+    engine = config.get('engine', 'docker')
+    progress.update(engine=engine, stage=0)
     try:
-        domain = config['domain']
         prior = existing()
-        preflight(domain, prior is not None)
-        if not shutil.which('docker'):
+        if prior is not None and prior != config:
+            raise ValueError('配置发生变化，请刷新并核对后重试')
+        preflight(config['domain'], prior is not None, engine)
+        if engine == 'native':
+            if not (STATE / 'native-built').is_file():
+                run('apt-get', 'update')
+                run('apt-get', 'install', '-y', '--no-install-recommends', 'ca-certificates', 'curl',
+                    'build-essential', 'git', 'tzdata')
+        elif not shutil.which('docker'):
             install_docker()
-            preflight(domain, prior is not None)
+            preflight(config['domain'], prior is not None, engine)
         progress['stage'] = 1
         if not prior:
             provision(config, password)
         password = None
-        run(*compose('config', '--quiet'))
-        progress['stage'] = 2
-        # 分开构建，降低小内存服务器的峰值。
-        for service in ('web', 'backend'):
-            run(*compose('build', service), timeout=5400)
-        progress['stage'] = 3
-        up = ['up', '-d', '--wait', '--wait-timeout', '360', '--no-build']
-        run(*compose(*up, 'db', 'redis'))
-        progress['stage'] = 4
-        run(*compose(*up, 'backend'))
-        # 重试时后端 IP 可能变化，重新创建 Nginx 刷新解析结果。
-        run(*compose(*up, '--force-recreate', '--no-deps', 'web'))
-        progress['stage'] = 5
-        verify()
-        username = run(*compose('exec', '-T', 'db', 'sh', '-ec',
-                                'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -ugouo -N -B gouo -e "SELECT username FROM users WHERE role=100 ORDER BY id LIMIT 1"'),
-                       capture=True)
-        if username != config['admin']:
-            raise ValueError('数据库中的初始管理员与配置不符，已停止开放站点')
-        run(*compose('exec', '-T', 'backend', 'sh', '-ec', 'test -w /data && mkdir -p /data/gouo-assets && test -w /data/gouo-assets'))
-        # MySQL 初始化完成，今后重启只使用数据库中的密码哈希。
-        (STATE / 'first-password').write_text('')
-        if domain:
-            progress['stage'] = 6
-            run(*compose(*up, 'gateway'))
-            verify(domain)
+        if engine == 'native':
+            native.start(run, ROOT, STATE, progress, config, verify)
+        else:
+            install_docker_services(config)
         (STATE / 'installed').write_text('ok\n')
         deadline = time.monotonic() + 120
         progress.update(state='done', message='光构安装完成')
@@ -260,13 +293,20 @@ def install(config, password):
             message = f'命令退出码 {error.returncode}，' + message
         if isinstance(error, subprocess.TimeoutExpired):
             message = '命令超时，' + message
-        print('安装中断 ·', STEPS[progress['stage']], message)
+        if not isinstance(error, ValueError):
+            with LOG.open('a', encoding='utf-8') as log:
+                print(type(error).__name__, str(error), file=log)
+        print('安装中断 ·', (native.STEPS if engine == 'native' else STEPS)[progress['stage']], message)
         deadline = time.monotonic() + 1800
         if progress['stage'] == 6:
             try:
-                run(*compose('stop', 'gateway'), timeout=50)
+                if engine == 'native':
+                    run('systemctl', 'stop', 'gouo-web.service', timeout=50)
+                    native.configure_web(run, '')
+                else:
+                    run(*compose('stop', 'gateway'), timeout=50)
             except (OSError, subprocess.SubprocessError):
-                message += ' 无法确认网关已停止，请检查 gateway 容器。'
+                message += ' 无法确认网关已停止，请检查网关状态。'
         progress.update(state='error', message=message)
 
 
@@ -306,9 +346,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.respond({'error': '请使用终端打印的完整安装链接'}, 403)
         if self.path == '/status':
-            return self.respond({**progress, 'config': existing(), 'steps': STEPS})
-        if self.path == '/check':
-            return self.respond({'checks': check_host()})
+            saved = existing()
+            engine = saved.get('engine', 'docker') if saved else progress.get('engine')
+            return self.respond({**progress, 'config': saved, 'steps': native.STEPS if engine == 'native' else STEPS})
+        if self.path in ('/check/native', '/check/docker'):
+            return self.respond({'checks': check_host(self.path.rsplit('/', 1)[1])})
         return self.respond({}, 404)
 
     def do_POST(self):
@@ -329,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
                 if prior and data != {'resume': True}:
                     raise ValueError('已有配置，请刷新后按原配置继续')
                 config = prior or validate(data)
-                progress.update(stage=0, state='running', message='')
+                progress.update(stage=0, state='running', message='', engine=config.get('engine', 'docker'))
                 threading.Thread(target=install, args=(config, data.get('password')), daemon=False).start()
             self.respond({'ok': True})
         except ValueError as error:
@@ -356,10 +398,12 @@ def main():
         actions = {'status': ['ps', '-a'], 'logs': ['logs', '--tail', '100'], 'stop': ['stop'], 'start': ['start']}
         if not saved or sys.argv[1] not in actions:
             sys.exit('安装后可用 status、logs、stop、start')
+        if saved.get('engine') == 'native':
+            sys.exit(subprocess.call(native.maintenance(sys.argv[1])))
         sys.exit(subprocess.call(compose(*actions[sys.argv[1]]), cwd=ROOT))
     if (STATE / 'installed').exists():
         print('光构已安装。为保护已有数据，不再启动安装向导。')
-        sys.exit(subprocess.call(compose('ps', '-a'), cwd=ROOT))
+        sys.exit(subprocess.call(native.maintenance('status') if saved.get('engine') == 'native' else compose('ps', '-a'), cwd=ROOT))
     with ThreadingHTTPServer(('127.0.0.1', PORT), Handler) as server:
         server.timeout = 1
         print(f'打开安装向导（请勿分享此链接）\nhttp://127.0.0.1:{PORT}/#{TOKEN}')

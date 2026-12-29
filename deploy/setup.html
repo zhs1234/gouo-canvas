@@ -69,10 +69,14 @@ body{display:block;padding:0;background:white}main{display:block;min-height:100v
   <div id="demo" hidden>交互演示 · 数据为模拟值，请勿填写真实密码</div>
   <div id="step">光构安装向导</div>
   <section>
-    <h1>检查服务器环境</h1>
-    <p>先确认这台服务器能否运行光构。</p>
+    <h1>选择安装方式</h1>
+    <p>选择后自动检查环境。首次安装建议使用原生单机版。</p>
+    <div class="choices" role="group" aria-label="安装方式">
+      <label><input type="radio" name="engine" value="native" checked>原生安装<small>SQLite · 无需 Docker</small></label>
+      <label><input type="radio" name="engine" value="docker">Docker 安装<small>MySQL · Redis</small></label>
+    </div>
     <div id="checks" aria-live="polite">正在读取服务器信息…</div>
-    <div class="note">安装会在本机构建光构前台、管理后台和 API，并创建 MySQL 和 Redis 数据卷。已安装的 Docker 会继续使用。</div>
+    <div class="note" id="engineNote"></div>
   </section>
   <section hidden>
     <h1>设置访问方式</h1>
@@ -82,7 +86,7 @@ body{display:block;padding:0;background:white}main{display:block;min-height:100v
       <label><input type="radio" name="mode" value="local">仅本机访问<small>适合先体验或内网测试</small></label>
     </div>
     <label id="domainBox">站点域名<input id="domain" type="text" placeholder="canvas.example.com" maxlength="253" autocapitalize="off" spellcheck="false"><small>只填域名，不要带 https:// 或路径。</small></label>
-    <div class="note" id="domainNote">请先将域名解析到这台服务器，并让公网能访问 TCP 80、443 端口。向导会使用 Caddy，无法与占用相同端口的服务共存。</div>
+    <div class="note" id="domainNote">请先将域名解析到这台服务器，并让公网能访问 TCP 80、443 端口。域名模式会向证书颁发机构申请证书并自动续期。</div>
   </section>
   <section hidden>
     <h1>创建超级管理员</h1>
@@ -99,7 +103,7 @@ body{display:block;padding:0;background:white}main{display:block;min-height:100v
     <div id="summary"></div>
     <progress id="bar" hidden></progress>
     <div id="tasks" aria-live="polite"></div>
-    <div id="info" class="note">点击开始安装后，向导会按需安装 Docker，下载镜像和依赖。请保持 SSH 会话开启。不会调用付费模型。</div>
+    <div id="info" class="note"></div>
   </section>
   <section hidden id="success">
     <h1>光构已就绪</h1>
@@ -119,6 +123,10 @@ const $ = id => document.getElementById(id)
 const token = location.hash.slice(1)
 const titles = ['环境检测','站点配置','管理员','安装服务','完成安装']
 let page = 0, locked = false, active = false, config, simulated = -1
+let checkId = 0
+const engine = () => $('form').elements.engine.value
+const engineName = cfg => cfg?.engine==='native'?'原生安装 · SQLite':'Docker · MySQL + Redis'
+const nativeStages = ['准备原生运行环境','生成独立密钥','编译服务并校验分词文件','初始化 SQLite 和管理员','启动前台网关','验证页面和接口','申请并验证 HTTPS']
 const stages = ['准备 Docker 环境','生成独立密钥','构建前台、后台和服务端','初始化 MySQL 与 Redis','创建管理员并启动光构','验证页面和接口','配置并验证 HTTPS']
 if (demo) {
   $('demo').hidden = false
@@ -150,7 +158,8 @@ function show(n) {
   $('next').disabled = n===0
   $('next').textContent = n===3?(locked?'继续安装':'开始安装'):'下一步 →'
   if (n===3) {
-    $('summary').replaceChildren(row('站点', config.domain || '仅本机访问'),row('管理员',config.admin))
+    $('summary').replaceChildren(row('安装方式',engineName(config)),row('站点', config?.domain || '仅本机访问'),row('管理员',config?.admin || ''))
+    $('info').textContent = (config?.engine==='native'?'将安装编译工具、下载 Go 依赖和分词文件，并由 systemd 管理光构。':'将按需安装 Docker，构建镜像并启动 MySQL 和 Redis。') + '请保持 SSH 连接。配置保存后，重试沿用相同安装方式。'
     $('summary').hidden = active
     $('heading').textContent = active?'正在安装光构':locked?'继续上次安装':'确认安装'
     $('hint').textContent = locked?'保留原有配置和账号，已完成的步骤可重复检查。':'检查访问方式和管理员账号后再开始。'
@@ -160,11 +169,14 @@ function show(n) {
 }
 async function api(route, data) {
   if (demo) {
-    if (route==='/check') return {checks:[['操作系统','Ubuntu 24.04 LTS','ok'],['可用磁盘','68.3 GB','ok'],['系统内存','8.0 GB','ok'],['Docker 与 Compose','安装时自动配置','warn']]}
+    if (route.startsWith('/check/')) {
+      const extra = engine()==='native'?[['处理器','x86_64','ok'],['服务管理','systemd 255','ok'],['前台与管理端','已随安装包提供','ok']]:[['Docker 与 Compose','安装时自动配置','warn']]
+      return {checks:[['操作系统','Ubuntu 24.04 LTS','ok'],['可用磁盘','68.3 GB','ok'],['系统内存','8.0 GB','ok'],...extra]}
+    }
     if (route==='/install') {simulated=0;return {}}
     const stage = simulated
     if (simulated>=0) simulated++
-    return {stage,state:stage<0?'idle':stage>=(config.domain?7:6)?'done':'running',steps:stages,config}
+    return {stage,state:stage<0?'idle':stage>=(config.domain?7:6)?'done':'running',steps:config?.engine==='native'?nativeStages:stages,config}
   }
   const response = await fetch(route,{method:data?'POST':'GET',headers:{'X-Setup-Token':token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
   const result = await response.json()
@@ -173,20 +185,27 @@ async function api(route, data) {
 }
 async function check() {
   show(0)
+  const id = ++checkId
   $('back').disabled = true
+  $('checks').textContent = '正在检查服务器环境…'
+  $('engineNote').textContent = engine()==='native'
+    ? '适合单台服务器。由 systemd 管理，数据库和作品保存在本机。无需安装 Docker、MySQL、Redis 或 Node.js。'
+    : '将构建前台、管理后台和 API，并创建 MySQL 和 Redis 数据卷。已有 Docker 可以继续使用。'
   try {
-    const {checks} = await api('/check')
+    const {checks} = await api('/check/'+engine())
+    if (id!==checkId) return
     $('checks').replaceChildren(...checks.map(x=>row(...x)))
     $('next').disabled = checks.some(x=>x[2]==='error')
-  } catch(e) { $('alert').textContent = e.message }
-  finally { $('back').disabled = false }
+  } catch(e) { if (id===checkId) $('alert').textContent = e.message }
+  finally { if (id===checkId) $('back').disabled = false }
 }
 function local() {return $('form').elements.mode.value==='local'}
-$('form').onchange=()=>{
+$('form').onchange=event=>{
+  if (event.target.name==='engine') return check()
   $('domainBox').hidden = local()
-  $('domainNote').textContent = local()?'站点只绑定服务器 127.0.0.1:8080。使用 SSH 转发后，在电脑上访问 http://127.0.0.1:18080。':'请将域名解析到本机，并确保 80、443 端口空闲且允许公网访问。'
+  $('domainNote').textContent = local()?'站点只绑定服务器 127.0.0.1:8080。使用 SSH 转发后，在电脑上访问 http://127.0.0.1:18080。':'请将域名解析到本机，并确保 80、443 端口空闲且允许公网访问。域名模式会自动申请和续期证书。'
 }
-$('back').onclick = ()=>page===0?check():show(page-1)
+$('back').onclick = ()=>page<=1?check():show(page-1)
 $('reveal').onclick = ()=>{
   const reveal = $('password').type==='password'
   $('password').type = reveal?'text':'password'
@@ -204,12 +223,14 @@ async function poll() {
     const s = await api('/status')
     locked = !!s.config
     if (locked) config = s.config
+    else if (s.state==='running' && !config) config = {engine:s.engine, pending:true}
+    else if (s.state==='error' && config?.pending) config = null
     active = s.state==='running'
     if (s.state==='done') {
       show(4)
       const address = config.domain?'https://'+config.domain:'http://127.0.0.1:18080'
       $('site').href = address
-      $('result').replaceChildren(row('站点',address,'ok'),row('超级管理员',config.admin,'ok'),row('管理后台','http://127.0.0.1:13000/panel','ok'))
+      $('result').replaceChildren(row('安装方式',engineName(config),'ok'),row('站点',address,'ok'),row('超级管理员',config.admin,'ok'),row('管理后台','http://127.0.0.1:13000/panel','ok'))
       return
     }
     if (!active && !locked && !config) {
@@ -221,7 +242,7 @@ async function poll() {
     show(3)
     if (active || s.state==='error') {
       $('summary').hidden = true
-      $('hint').textContent = active?'首次构建需要下载依赖，请保持 SSH 连接。':'可以修正问题后重试，已有数据卷会保留。'
+      $('hint').textContent = active?'首次构建需要下载依赖，请保持 SSH 连接。':'可以修正问题后重试，保留已写入的配置和数据。'
       const steps = s.steps.slice(0,config?.domain?7:6)
       $('bar').max = steps.length
       $('bar').value = s.stage
@@ -249,7 +270,7 @@ $('form').onsubmit = async event=>{
       if (!/^[A-Za-z][A-Za-z0-9_-]{2,11}$/.test(admin)) throw Error('请按账号下方的要求设置管理员名')
       if (!/^[!-~]{16,20}$/.test(pw) || new Set(pw).size<6) throw Error('密码长度或复杂度不足，可点击随机生成')
       if (pw!==$('confirm').value) throw Error('两次输入的密码不一致')
-      config = {domain,admin}
+      config = {domain,admin,engine:engine()}
     }
     if (page!==3) return show(page+1)
     active = true

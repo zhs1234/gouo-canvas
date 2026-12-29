@@ -13,3 +13,4 @@ server
 **/*.pem
 **/*.sql
 .local-runtime
+native-assets

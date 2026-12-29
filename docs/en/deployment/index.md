@@ -8,7 +8,7 @@ Choose one deployment path and follow its guide for configuration and maintenanc
 
 | Path | Best for | Advantages | You operate |
 | --- | --- | --- | --- |
-| [Browser installer](../../zh-CN/deployment/wizard.md) | Fresh Ubuntu or Debian host | Configure a custom administrator, Docker and optional HTTPS in the wizard | SSH, DNS, network and backups |
+| [Browser installer](../../zh-CN/deployment/wizard.md) | Fresh Ubuntu or Debian host | Native SQLite or Docker, custom administrator and optional HTTPS | SSH, DNS, network and backups |
 | [Docker Compose](./docker.md) | New deployments, one production server, fast setup | Consistent services; frontend, backend, MySQL, and Redis start together | Docker, DNS, HTTPS, backups, and host security |
 | [Manual Linux deployment](./manual.md) | Operators experienced with Linux, systemd, and Nginx | Independent control over processes, directories, logs, and databases | Node.js, Go, MySQL, Redis, Nginx, systemd, and upgrades |
 

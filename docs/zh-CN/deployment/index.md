@@ -8,7 +8,7 @@
 
 | 方式 | 适合谁 | 优点 | 需要自行负责 |
 | --- | --- | --- | --- |
-| [网页安装向导](./wizard.md) | Ubuntu / Debian 空白服务器 | 网页创建管理员、自动安装 Docker、可选 HTTPS | SSH、DNS、网络和备份 |
+| [网页安装向导](./wizard.md) | Ubuntu / Debian 空白服务器 | 原生 SQLite 或 Docker，网页创建管理员、可选 HTTPS | SSH、DNS、网络和备份 |
 | [Docker Compose 部署](./docker.md) | 首次部署、单机生产环境、希望快速上线的用户 | 环境一致，MySQL、Redis、前后端一次启动，升级和迁移更直观 | Docker、域名、HTTPS、备份和服务器安全 |
 | [传统服务器手动部署](./manual.md) | 熟悉 Linux、systemd 和 Nginx，需要精细控制进程与目录的用户 | 服务目录、日志、数据库和反向代理都可独立管理 | Node.js、Go、MySQL、Redis、Nginx、systemd 和版本升级 |
 

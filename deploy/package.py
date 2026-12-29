@@ -1,4 +1,4 @@
-"""从指定的本地 Git 提交生成自包含安装包，禁止打入工作区文件。"""
+"""使用本地 Git 提交和两套已构建的前端静态文件生成单文件安装包。"""
 import base64
 import gzip
 import hashlib
@@ -12,6 +12,8 @@ from installer import ROOT, page
 
 def package():
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT).decode().strip()
+    if subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=ROOT):
+        raise ValueError('请先提交源码改动并重新构建前台和管理端')
     raw = subprocess.check_output(['git', 'archive', '--format=tar', revision], cwd=ROOT)
     with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
         files = archive.getnames()
@@ -21,11 +23,28 @@ def package():
                     or path.name == '.env' or (path.name.startswith('.env.') and path.name != '.env.example')
                     or path.suffix in ('.key', '.pem', '.db', '.sqlite', '.p12')):
                 raise ValueError('请检查打包路径 ' + entry.name)
-        for name in ('deploy.sh', 'deploy/installer.py', 'deploy/installer.yml', 'deploy/setup.html',
+        for name in ('deploy.sh', 'deploy/native.py', 'server/cmd/gouo-web/main.go', 'deploy/installer.py', 'deploy/installer.yml', 'deploy/setup.html',
                      'server/.dockerignore', 'server/model/main.go', 'server/web/yarn.lock', 'package-lock.json'):
             if name not in files:
                 raise ValueError('提交缺少 ' + name)
-    compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+    # 把两套静态产物随包发布，免 Docker 服务器无需安装 Node、npm 或 Yarn。
+    stream = io.BytesIO(raw)
+    with tarfile.open(mode='a', fileobj=stream) as archive:
+        for folder, target in [('dist', 'site'), ('server/web/build', 'panel')]:
+            directory = ROOT / folder
+            if not (directory / 'index.html').is_file():
+                raise ValueError(f'请先构建 {folder}')
+            for entry in sorted(directory.rglob('*')):
+                if entry.is_symlink() or entry.name.startswith('.') or entry.suffix in ('.map', '.pem', '.key', '.db'):
+                    raise ValueError('构建目录中包含多余文件 ' + str(entry))
+                if entry.is_file():
+                    rel = entry.relative_to(directory).as_posix()
+                    meta = tarfile.TarInfo(f'native-assets/{target}/{rel}')
+                    meta.size = entry.stat().st_size
+                    with entry.open('rb') as data:
+                        archive.addfile(meta, data)
+    stream.truncate()
+    compressed = gzip.compress(stream.getvalue(), compresslevel=6, mtime=0)
     checksum = hashlib.sha256(compressed).hexdigest()
     launcher = f'''#!/usr/bin/env bash
 set -euo pipefail

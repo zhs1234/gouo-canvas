@@ -100,7 +100,7 @@ go test ./relay/relay_util -run '^TestGouoImage'
 
 Use one public origin: serve the frontend and proxy `/api` and `/v1` to the backend. Configure upstream keys only in the backend admin panel.
 
-For a fresh Ubuntu or Debian server, run `sudo bash deploy.sh` in the source directory. Follow the SSH forwarding instructions to open the [browser installer](./docs/zh-CN/deployment/wizard.md) (Chinese).
+The [browser installer](./docs/zh-CN/deployment/wizard.md) (Chinese) supports native systemd with SQLite by default or Docker with MySQL and Redis on a fresh Ubuntu or Debian host.
 
 Choose [Docker Compose](./docs/en/deployment/docker.md) or [manual Linux deployment](./docs/en/deployment/manual.md). Read the [deployment overview](./docs/en/deployment/index.md) and complete the [production checklist](./docs/en/deployment/checklist.md) before opening registration or payments.
 
