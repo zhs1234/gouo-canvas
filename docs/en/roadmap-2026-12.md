@@ -4,6 +4,16 @@ Start from [bbfa644](https://github.com/zhs1234/gouo-canvas/commit/bbfa64422b0fa
 
 Allocate 35% of engineering time to reliability, 30% to focused refactoring, 20% to navigation and admin simplification, and 15% to a product photography workflow. Treat all metrics as targets until measured.
 
+## December 22 checkpoint
+
+Local commit `b6f2192` on `codex/reliability-20261222` adds missing-only retries, original-result recovery, price reconfirmation and a separate replacement work. No push, merge or deployment.
+
+- A1. At #95 revision `3ae991c`, 26 targeted Go tests and vet on four packages passed. Two additional image storage and ownership tests passed with only their temporary directories redirected via a Go test overlay. SQLite and mocked callbacks were used.
+- A2–A3. The production client build, 526 tests in 59 files and the mock API self-test passed. Regression coverage includes repeated confirmation, stale prices, account changes, persistence failure and restoring original positions.
+- A4. The combined client with the four client files from #95 built and passed 527 tests, including the built password reset assets. The offline run used upstream qrcode-generator 2.0.4 and cached optional @types/node 22.20.3 and undici-types 6.21.0. The tracked lockfile is unchanged. Rerun locked CI before merging. Vite flagged the main and canvas chunks over 500 kB.
+
+Next verify multi-tab and multi-device behavior, reloads, outages, trash and sync in browsers, MySQL concurrency and migration, payment sandbox reconciliation, admin build and full backend CI. No production model or payment was invoked.
+
 ## Week 1 · December 22–28
 
 - A1. Verify [#95](https://github.com/zhs1234/gouo-canvas/pull/95) independently. Charge a direct API request for delivered images using its original exchange rate. Refund user and token balances for missing images. Check duplicate callbacks, price changes, historical orders and reminders at settlement. Record the database used.
