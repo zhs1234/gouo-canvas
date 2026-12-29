@@ -125,7 +125,7 @@
 
 本地完整产品需要公开前端、Go 后端，以及编译后嵌入后端的管理后台。文档要求 Node.js 22 和 Go 1.25；根前端用 npm，管理后台用 Yarn。SQLite 是未配置 `SQL_DSN` 时的默认数据库，Redis 可在本地省略。Windows 使用当前 SQLite 驱动还需要支持 CGO 的 C 编译器。
 
-开发访问前端 `http://127.0.0.1:5173`，后端默认监听 3000。Vite 根据 `VITE_GOUO_BACKEND_DEV_TARGET` 代理 `/api`、`/v1` 和 `/panel`；完整产品示例将目标设为 `http://127.0.0.1:3000`。空数据库会创建 `root` / `123456`，必须及时改密码。
+开发访问前端 `http://127.0.0.1:5173`，后端默认监听 3000。Vite 根据 `VITE_GOUO_BACKEND_DEV_TARGET` 代理 `/api`、`/v1` 和 `/panel`；完整产品示例将目标设为 `http://127.0.0.1:3000`。手动部署首次连接空库时，账号为 `root`，随机密码保存在后端工作目录的 `.gouo-initial-password`。首次登录后立即改密并删除该文件。已有账号不会重置。
 
 当前产品部署入口是根目录 `Dockerfile` 与 [deploy/docker-compose.yml](../../deploy/docker-compose.yml)。Compose 启动 Nginx 前端、Go 后端、MySQL 8.4 和 Redis 7.4；公开端口默认 8080，后端管理端口只绑定宿主机 `127.0.0.1:3000`。生产 Nginx 代理 `/api/` 和 `/v1/`，没有把 `/panel` 代理到公开端口；管理后台需要经受控入口访问。
 

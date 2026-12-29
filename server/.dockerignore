@@ -18,3 +18,5 @@ config.yaml
 **/*.key
 *.exe
 one-api
+
+**/.gouo-initial-password

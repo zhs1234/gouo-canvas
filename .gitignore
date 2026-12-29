@@ -19,3 +19,5 @@ server/data/
 .vscode/
 .local-runtime/
 deploy/__pycache__/
+
+**/.gouo-initial-password

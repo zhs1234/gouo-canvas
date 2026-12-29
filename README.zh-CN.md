@@ -47,7 +47,7 @@ npm run dev
 
 访问 `http://127.0.0.1:5173`。Vite 将 `/api`、`/v1` 和 `/panel` 代理到 `VITE_GOUO_BACKEND_DEV_TARGET`，默认是 `http://127.0.0.1:3000`。
 
-空数据库首次启动会创建 `root` / `123456`。**立即修改初始密码，改好前不要对外开放。** 在 `http://127.0.0.1:3000/panel` 配置图片渠道和上游 API Key，然后在“光构 → 光构模型”启用模型并设置积分售价。生成图片需要可用渠道和足够的积分。
+手动部署首次连接空库时，账号为 `root`，随机密码保存在后端工作目录的 `.gouo-initial-password`。首次登录后立即改密并删除该文件。已有账号不会重置。 在 `http://127.0.0.1:3000/panel` 配置图片渠道和上游 API Key，然后在“光构 → 光构模型”启用模型并设置积分售价。生成图片需要可用渠道和足够的积分。
 
 完整启动步骤和前端变量见[开发指南](./docs/zh-CN/development.md)。后端配置、云库限额和备份见[后端说明](./docs/zh-CN/backend.md)，环境示例见 [`.env.example`](./.env.example) 和 [`deploy/.env.example`](./deploy/.env.example)。
 

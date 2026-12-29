@@ -61,7 +61,7 @@ The backend rate-limits sign-in, registration and verification emails by client 
 
 ## 3. Admin panel
 
-The backend serves the admin panel at `http://127.0.0.1:3000/panel` by default. An empty database creates `root` / `123456`; change it before any network exposure.
+The backend serves the admin panel at `http://127.0.0.1:3000/panel` by default. Manual installs create `root` on an empty database and save a random password in `.gouo-initial-password` in the backend working directory. Change it after signing in and delete the file. Existing accounts are unchanged.
 
 Only administrators can sign in to the admin panel. Regular users are rejected at its login form, a regular user who already has a session is signed out when opening it, and the admin login page has no registration link. Regular users use only the Gouo client. Balances, logs, statistics, charts, and input hints in the panel are shown in points (1 CNY = 100 points); [section 4](#4-model-specific-image-billing) explains the server-side accounting.
 

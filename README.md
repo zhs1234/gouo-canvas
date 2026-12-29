@@ -47,7 +47,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. Vite proxies `/api`, `/v1`, and `/panel` to `VITE_GOUO_BACKEND_DEV_TARGET` (default: `http://127.0.0.1:3000`).
 
-An empty database creates `root` / `123456`. **Change this password immediately, before exposing the service.** In `http://127.0.0.1:3000/panel`, configure an image channel and its upstream API key, then enable the model and set its price in points under 光构 → 光构模型 (Gouo models). Generation needs a working channel and enough points.
+Manual installs create `root` on an empty database and save a random password in `.gouo-initial-password` in the backend working directory. Change it after signing in and delete the file. Existing accounts are unchanged. In `http://127.0.0.1:3000/panel`, configure an image channel and its upstream API key, then enable the model and set its price in points under 光构 → 光构模型 (Gouo models). Generation needs a working channel and enough points.
 
 See the [development guide](./docs/en/development.md) for full setup and frontend variables. Backend settings, cloud storage limits, and backups are in the [backend guide](./docs/en/backend.md); environment examples are in [`.env.example`](./.env.example) and [`deploy/.env.example`](./deploy/.env.example).
 

@@ -91,7 +91,7 @@ def build(run, root):
         work.chmod(0o755)
         source = work / 'server'
         shutil.copytree(root / 'server', source, ignore=shutil.ignore_patterns(
-            'web', 'node_modules', 'data', 'logs', '.env*', 'config.yaml', '*.db', '*.exe', '*.key', '*.pem'))
+            'web', 'node_modules', 'data', 'logs', '.env*', 'config.yaml', '.gouo-initial-password', '*.db', '*.exe', '*.key', '*.pem'))
         shutil.copytree(panel, source / 'web/build')
         shutil.copytree(site, work / 'www')
         for tree in (source, work / 'www'):

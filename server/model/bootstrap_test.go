@@ -29,6 +29,8 @@ func TestInitialRootSecret(t *testing.T) {
 	require.Error(t, createRootAccountIfNeed())
 	require.NoError(t, os.WriteFile(file, []byte("short"), 0600))
 	require.Error(t, createRootAccountIfNeed())
+	require.NoError(t, os.WriteFile(file, []byte("aaaaaaaaaaaaaaaa"), 0600))
+	require.Error(t, createRootAccountIfNeed())
 	const password = "test-credential-1234"
 	require.NoError(t, os.WriteFile(file, []byte(password+"\n"), 0600))
 	t.Setenv("GOUO_INITIAL_ADMIN", "bad/name")
@@ -70,4 +72,39 @@ func TestInitialServerAddress(t *testing.T) {
 	option, err = GetOption("ServerAddress")
 	require.NoError(t, err)
 	require.Equal(t, "https://changed.example.org", option.Value)
+}
+
+func TestManualBootstrapPassword(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GOUO_INITIAL_ROOT_PASSWORD_FILE", "")
+	require.NoError(t, os.Unsetenv("GOUO_INITIAL_ROOT_PASSWORD_FILE"))
+	old := DB
+	t.Cleanup(func() { DB = old })
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	DB = db
+	require.NoError(t, db.AutoMigrate(&User{}))
+	const path = ".gouo-initial-password"
+	require.NoError(t, os.WriteFile(path, []byte("previous"), 0600))
+	require.Error(t, createRootAccountIfNeed())
+	original, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "previous", string(original))
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, createRootAccountIfNeed())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Len(t, data, 21)
+	var user User
+	require.NoError(t, db.First(&user).Error)
+	require.Equal(t, "root", user.Username)
+	require.True(t, common.ValidatePasswordAndHash(string(data[:20]), user.Password))
+	require.False(t, common.ValidatePasswordAndHash("123456", user.Password))
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, createRootAccountIfNeed())
+	_, err = os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

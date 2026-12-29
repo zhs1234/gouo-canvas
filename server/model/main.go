@@ -1,6 +1,7 @@
 package model
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/url"
@@ -53,7 +54,7 @@ func createRootAccountIfNeed() error {
 	}
 
 	// 一键部署使用独立的只读密钥文件。已存在的账号不会在重启时重置。
-	username, password := "root", "123456"
+	username, password := "root", ""
 	if file, ok := os.LookupEnv("GOUO_INITIAL_ROOT_PASSWORD_FILE"); ok {
 		username = os.Getenv("GOUO_INITIAL_ADMIN")
 		if !regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{2,11}$`).MatchString(username) {
@@ -63,9 +64,31 @@ func createRootAccountIfNeed() error {
 		if err != nil {
 			return fmt.Errorf("读取初始管理员密码失败: %w", err)
 		}
-		password = strings.TrimSpace(string(data))
-		if len(password) < 16 || len(password) > 20 {
-			return errors.New("初始管理员密码必须为 16 到 20 个字节")
+		password = strings.TrimRight(string(data), "\r\n")
+		chars := make(map[rune]bool)
+		for _, ch := range password {
+			chars[ch] = true
+		}
+		if !regexp.MustCompile("^[!-~]{16,20}$").MatchString(password) || len(chars) < 6 {
+			return errors.New("初始密码需为 16–20 位可打印英文字符，不含空格，至少 6 种不同字符")
+		}
+	} else {
+		// 手动部署不再使用统一口令。只允许新建，避免覆盖已有凭据或跟随符号链接。
+		password = rand.Text()[:20]
+		const path = ".gouo-initial-password"
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return fmt.Errorf("无法创建初始密码文件，请检查工作目录权限和旧安装数据: %w", err)
+		}
+		_, err = file.WriteString(password + "\n")
+		if err == nil {
+			err = file.Sync()
+		}
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return fmt.Errorf("无法保存初始密码: %w", err)
 		}
 	}
 	hashedPassword, err := common.Password2Hash(password)

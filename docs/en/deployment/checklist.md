@@ -8,7 +8,7 @@ Follow either [Docker Compose](./docker.md) or [manual Linux deployment](./manua
 
 ## 1. Accounts and access
 
-- [ ] After initializing a new database, sign in and immediately change the `root` password from `123456`.
+- [ ] Verify administrator login. Remove the bootstrap file after rotating the password and check for unchanged legacy credentials on upgrades.
 - [ ] Create a separate day-to-day administrator; do not share a regular-user account.
 - [ ] Disable unused registration methods, OAuth providers, and admin access paths.
 - [ ] Confirm that regular users cannot sign in to the admin panel (they are rejected and signed out) or change another user's points.

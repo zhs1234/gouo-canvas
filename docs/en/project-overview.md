@@ -125,7 +125,7 @@ Sources: [db.ts](../../src/lib/db.ts), [serverLibrary.ts](../../src/lib/serverLi
 
 Local product development needs the public frontend, Go backend, and built admin application embedded in the backend. Documentation requires Node.js 22 and Go 1.25. Use npm at the root and Yarn for the admin application. SQLite is selected when `SQL_DSN` is absent; Redis is optional locally. On Windows, the current SQLite driver also requires a C compiler supporting CGO.
 
-The development frontend is at `http://127.0.0.1:5173`; the backend defaults to port 3000. Vite proxies `/api`, `/v1`, and `/panel` according to `VITE_GOUO_BACKEND_DEV_TARGET`, set to `http://127.0.0.1:3000` in the product example. An empty database creates `root` / `123456`; change the password promptly.
+The development frontend is at `http://127.0.0.1:5173`; the backend defaults to port 3000. Vite proxies `/api`, `/v1`, and `/panel` according to `VITE_GOUO_BACKEND_DEV_TARGET`, set to `http://127.0.0.1:3000` in the product example. Manual installs create `root` on an empty database and save a random password in `.gouo-initial-password` in the backend working directory. Change it after signing in and delete the file. Existing accounts are unchanged.
 
 The current product deployment entry points are the root `Dockerfile` and [deploy/docker-compose.yml](../../deploy/docker-compose.yml). Compose starts an Nginx frontend, Go backend, MySQL 8.4, and Redis 7.4. The public port defaults to 8080, and the backend admin port binds only to host `127.0.0.1:3000`. Production Nginx proxies `/api/` and `/v1/` but does not proxy `/panel` to the public port; use a controlled admin access path.
 

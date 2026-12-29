@@ -12,7 +12,7 @@ lastUpdated: true
 你可以通过设置环境变量/命令行参数/配置文件进行配置。
 如果你要使用配置文件，请下载[config.example.yaml](https://raw.githubusercontent.com/MartialBE/one-api/main/config.example.yaml)，重命名为`config.yaml`，放在程序同目录下。
 
-等到系统启动后，使用 `root`(默认密码：123456) 登录系统并做进一步的配置。
+手动部署首次连接空库时，账号为 `root`，随机密码保存在后端工作目录的 `.gouo-initial-password`。首次登录后立即改密并删除该文件。已有账号不会重置。
 
 ## API 调用
 

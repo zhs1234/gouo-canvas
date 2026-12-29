@@ -20,7 +20,7 @@ def package():
         for entry in archive:
             path = Path(entry.name)
             if (not (entry.isdir() or entry.isfile()) or path.is_absolute() or '..' in path.parts
-                    or path.name == '.env' or (path.name.startswith('.env.') and path.name != '.env.example')
+                    or path.name in ('.env', '.gouo-initial-password') or (path.name.startswith('.env.') and path.name != '.env.example')
                     or path.suffix in ('.key', '.pem', '.db', '.sqlite', '.p12')):
                 raise ValueError('请检查打包路径 ' + entry.name)
         for name in ('deploy.sh', 'deploy/native.py', 'server/cmd/gouo-web/main.go', 'deploy/installer.py', 'deploy/installer.yml', 'deploy/setup.html',

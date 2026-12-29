@@ -25,7 +25,7 @@ $env:GOUO_IMAGE_PRICE_CNY = '0.10'
 go run .
 ```
 
-The backend listens on `http://127.0.0.1:3000` by default. An empty database creates administrator `root` with password `123456`. Change it on first login even in a local environment.
+The backend listens on `http://127.0.0.1:3000` by default. Manual installs create `root` on an empty database and save a random password in `.gouo-initial-password` in the backend working directory. Change it after signing in and delete the file. Existing accounts are unchanged.
 
 ### 2.2 Start the frontend
 
