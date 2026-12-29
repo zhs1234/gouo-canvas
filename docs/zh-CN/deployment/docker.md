@@ -53,11 +53,10 @@ git rev-parse HEAD
 cd /opt/gouo/app/deploy
 cp .env.example .env
 chmod 600 .env
-openssl rand -hex 32
-openssl rand -hex 32
+for i in 1 2 3 4; do openssl rand -hex 32; done
 ```
 
-编辑 `/opt/gouo/app/deploy/.env`：
+将四个随机值分别填入末尾的四个空项。新安装才生成密钥，升级时保留原配置。编辑 `/opt/gouo/app/deploy/.env`。
 
 ```dotenv
 # 如果服务器前面还有 Caddy、Nginx Proxy Manager 或云负载均衡，绑定本机即可。
@@ -77,10 +76,10 @@ GOUO_ASSET_USER_QUOTA_BYTES=2147483648
 GOUO_ASSET_MAX_FILE_BYTES=26214400
 GOUO_ASSET_MAX_TASK_FILES=32
 
-MYSQL_PASSWORD=替换为数据库用户强密码
-MYSQL_ROOT_PASSWORD=替换为另一个数据库管理员强密码
-SESSION_SECRET=替换为第一段随机值
-USER_TOKEN_SECRET=替换为第二段随机值
+MYSQL_PASSWORD=
+MYSQL_ROOT_PASSWORD=
+SESSION_SECRET=
+USER_TOKEN_SECRET=
 ```
 
 每项配置的作用：
@@ -100,6 +99,7 @@ USER_TOKEN_SECRET=替换为第二段随机值
 检查是否还有示例占位符：
 
 ```bash
+docker compose config --quiet
 grep -n 'replace-with\|替换为' .env
 ```
 

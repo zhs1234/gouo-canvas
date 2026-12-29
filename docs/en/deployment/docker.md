@@ -51,11 +51,10 @@ Record the commit in the release log. Do not edit production checkout files dire
 cd /opt/gouo/app/deploy
 cp .env.example .env
 chmod 600 .env
-openssl rand -hex 32
-openssl rand -hex 32
+for i in 1 2 3 4; do openssl rand -hex 32; done
 ```
 
-Edit `/opt/gouo/app/deploy/.env`:
+Place a different generated value in each of the four blank fields of `/opt/gouo/app/deploy/.env`. Keep existing credentials on upgrades.
 
 ```dotenv
 # Bind to loopback when an outer Caddy, Nginx, or load balancer terminates HTTPS.
@@ -75,10 +74,10 @@ GOUO_ASSET_USER_QUOTA_BYTES=2147483648
 GOUO_ASSET_MAX_FILE_BYTES=26214400
 GOUO_ASSET_MAX_TASK_FILES=32
 
-MYSQL_PASSWORD=replace-with-a-strong-database-password
-MYSQL_ROOT_PASSWORD=replace-with-another-strong-password
-SESSION_SECRET=replace-with-the-first-random-value
-USER_TOKEN_SECRET=replace-with-the-second-random-value
+MYSQL_PASSWORD=
+MYSQL_ROOT_PASSWORD=
+SESSION_SECRET=
+USER_TOKEN_SECRET=
 ```
 
 | Variable | Recommended value | Important behavior |
@@ -96,6 +95,7 @@ USER_TOKEN_SECRET=replace-with-the-second-random-value
 Check for placeholders without printing every secret:
 
 ```bash
+docker compose config --quiet
 grep -n 'replace-with' .env
 ```
 

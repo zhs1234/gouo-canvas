@@ -1,5 +1,6 @@
 import http.client
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -46,6 +47,17 @@ class WizardTests(unittest.TestCase):
         (app.STATE / 'app.env').unlink()
         with self.assertRaises(ValueError):
             app.existing()
+
+    @unittest.skipUnless(shutil.which('docker'), '需要 Docker Compose CLI')
+    def test_blank_manual_secrets_rejected(self):
+        env = {k: v for k, v in os.environ.items() if k not in
+               ('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'SESSION_SECRET', 'USER_TOKEN_SECRET')}
+        result = subprocess.run(['docker', 'compose', '--env-file', 'deploy/.env.example',
+                                 '-f', 'deploy/docker-compose.yml', 'config', '--quiet'],
+                                cwd=app.ROOT, env=env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(any(key in result.stderr for key in
+                            [b'MYSQL_PASSWORD', b'MYSQL_ROOT_PASSWORD', b'SESSION_SECRET', b'USER_TOKEN_SECRET']))
 
     @unittest.skipUnless(shutil.which('docker'), '需要 Docker Compose CLI')
     def test_rendered_compose(self):
