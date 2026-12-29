@@ -100,6 +100,8 @@ go test ./relay/relay_util -run '^TestGouoImage'
 
 建议同域部署：提供前端静态文件，将 `/api` 和 `/v1` 反向代理到后端。上游密钥只配置在后端管理面板中。
 
+Ubuntu / Debian 新服务器可使用[网页安装向导](./docs/zh-CN/deployment/wizard.md)。在源码目录运行 `sudo bash deploy.sh`，按终端提示建立 SSH 隧道并在浏览器完成配置。
+
 选择 [Docker Compose](./docs/zh-CN/deployment/docker.md) 或 [Linux 手动部署](./docs/zh-CN/deployment/manual.md)。先看[部署总览](./docs/zh-CN/deployment/index.md)，开放注册或支付前完成[上线检查清单](./docs/zh-CN/deployment/checklist.md)。
 
 - 会话和中继令牌密钥需保持固定并保密，不要提交真实环境文件、凭据、数据库、日志或私钥。

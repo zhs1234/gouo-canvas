@@ -1,0 +1,39 @@
+# 只由安装向导叠加，不改变手动部署的配置。
+services:
+  backend:
+    environment:
+      GOUO_INITIAL_ADMIN: ${GOUO_INITIAL_ADMIN:?}
+      GOUO_INITIAL_ROOT_PASSWORD_FILE: /run/secrets/first_password
+    secrets:
+      - first_password
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/status | grep -q '\"success\":true'"]
+      interval: 5s
+      retries: 50
+  db:
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -ugouo gouo -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      retries: 40
+  gateway:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    entrypoint: ["caddy"]
+    command: ["reverse-proxy", "--from", "https://${GOUO_DOMAIN:-localhost}", "--to", "web:80"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+
+secrets:
+  first_password:
+    file: /etc/gouo/first-password
+
+volumes:
+  caddy-data:
+  caddy-config:

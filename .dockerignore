@@ -7,3 +7,9 @@ dist
 output
 artifacts
 server
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.sql
+.local-runtime

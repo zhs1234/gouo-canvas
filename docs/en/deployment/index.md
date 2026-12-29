@@ -2,12 +2,13 @@
 
 [简体中文](../../zh-CN/deployment/index.md) · [Documentation index](../../README.md)
 
-Gouo Canvas supports two production paths. Their directories, process managers, build steps, and upgrade commands differ. Choose one path and follow only that guide; do not combine commands from both.
+Choose one deployment path and follow its guide for configuration and maintenance.
 
 ## Choose a deployment path
 
 | Path | Best for | Advantages | You operate |
 | --- | --- | --- | --- |
+| [Browser installer](../../zh-CN/deployment/wizard.md) | Fresh Ubuntu or Debian host | Configure a custom administrator, Docker and optional HTTPS in the wizard | SSH, DNS, network and backups |
 | [Docker Compose](./docker.md) | New deployments, one production server, fast setup | Consistent services; frontend, backend, MySQL, and Redis start together | Docker, DNS, HTTPS, backups, and host security |
 | [Manual Linux deployment](./manual.md) | Operators experienced with Linux, systemd, and Nginx | Independent control over processes, directories, logs, and databases | Node.js, Go, MySQL, Redis, Nginx, systemd, and upgrades |
 
@@ -38,7 +39,7 @@ Store the outputs separately. Never copy example values, commit production secre
 A running service is not ready for public registration. Configure it in this order:
 
 1. Reach the One Hub admin panel `/panel` through localhost or an SSH tunnel.
-2. Sign in with the bootstrap account and immediately change the `root` password from `123456`.
+2. The browser installer uses your chosen administrator credentials. For other methods, sign in with the bootstrap account and immediately change the `root` password from `123456`.
 3. In Settings → System Settings, set Server Address to the public URL of the Gouo client (for example `https://your-domain.com`). Do not keep the default `http://localhost:3000` or use the SSH tunnel address. Password-reset emails, low-balance emails, and payment callbacks build their links from it; it is also the admin OIDC callback, so sign in to the admin panel with a password.
 4. Add the upstream channel and map `gpt-image-2`, or the model selected for your deployment. Then enable models and set prices in points under 光构 → 光构模型 (Gouo models), and set the default image model, redemption instructions, and support contact under 光构 → 光构设置 (Gouo settings); see the [backend guide](../backend.md#3-admin-panel).
 5. Validate generation, edit, and variation endpoints.

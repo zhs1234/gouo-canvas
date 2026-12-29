@@ -18,3 +18,4 @@ server/data/
 .idea/
 .vscode/
 .local-runtime/
+deploy/__pycache__/

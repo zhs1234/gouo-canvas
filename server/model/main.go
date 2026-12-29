@@ -1,12 +1,11 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
-	"one-api/common"
-	"one-api/common/config"
-	"one-api/common/logger"
-	"one-api/common/utils"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +15,11 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+
+	"one-api/common"
+	"one-api/common/config"
+	"one-api/common/logger"
+	"one-api/common/utils"
 )
 
 var DB *gorm.DB
@@ -40,25 +44,44 @@ func SetupDB() {
 
 func createRootAccountIfNeed() error {
 	var user User
-	//if user.Status != common.UserStatusEnabled {
-	if err := DB.First(&user).Error; err != nil {
-		logger.SysLog("no user exists, create a root user for you: username is root, password is 123456")
-		hashedPassword, err := common.Password2Hash("123456")
-		if err != nil {
-			return err
-		}
-		rootUser := User{
-			Username:    "root",
-			Password:    hashedPassword,
-			Role:        config.RoleRootUser,
-			Status:      config.UserStatusEnabled,
-			DisplayName: "Root User",
-			AccessToken: utils.GetUUID(),
-			Quota:       100000000,
-		}
-		DB.Create(&rootUser)
+	err := DB.Select("id").First(&user).Error
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+
+	// 一键部署使用独立的只读密钥文件。已存在的账号不会在重启时重置。
+	username, password := "root", "123456"
+	if file, ok := os.LookupEnv("GOUO_INITIAL_ROOT_PASSWORD_FILE"); ok {
+		username = os.Getenv("GOUO_INITIAL_ADMIN")
+		if !regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{2,11}$`).MatchString(username) {
+			return errors.New("初始管理员用户名无效")
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return fmt.Errorf("读取初始管理员密码失败: %w", err)
+		}
+		password = strings.TrimSpace(string(data))
+		if len(password) < 16 || len(password) > 20 {
+			return errors.New("初始管理员密码必须为 16 到 20 个字节")
+		}
+	}
+	hashedPassword, err := common.Password2Hash(password)
+	if err != nil {
+		return err
+	}
+	rootUser := User{
+		Username:    username,
+		Password:    hashedPassword,
+		Role:        config.RoleRootUser,
+		Status:      config.UserStatusEnabled,
+		DisplayName: "Root User",
+		AccessToken: utils.GetUUID(),
+		Quota:       100000000,
+	}
+	return DB.Create(&rootUser).Error
 }
 
 func chooseDB() (*gorm.DB, error) {

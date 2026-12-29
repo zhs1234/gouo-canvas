@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安装光构 · Gouo Canvas</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#24231f;--dim:#706d66;--line:#e6e2da;--orange:#ae460d;--green:#226b51}
+body{background:#f5f3ee;color:var(--ink);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 18px}
+main{display:grid;grid-template-columns:300px minmax(0,1fr);width:min(100%,990px);min-height:630px;overflow:hidden;border-radius:24px;background:#fff;box-shadow:0 22px 78px #49341b14,0 0 0 1px #392f2010}
+aside{position:relative;background:radial-gradient(ellipse 90% 40% at 80% 105%,#a25028,transparent),#24231f;color:white;padding:40px 34px;overflow:hidden;isolation:isolate}
+.brand{font-size:24px;font-weight:650;display:flex;gap:12px;align-items:center;line-height:1.3}
+.brand img{border-radius:10px;width:42px;height:42px}
+.brand small{display:block;font:11px system-ui;letter-spacing:2.2px;color:#c9c6bf}
+ol{padding:0;margin:58px 0;list-style:none}
+li{position:relative;display:flex;align-items:center;gap:14px;color:#bcbab4;font-size:15px;margin-bottom:27px}
+li:not(:last-child):after{content:"";position:absolute;top:36px;left:15px;width:1px;height:18px;background:#ffffff36}
+li b{border:1px solid #ffffff40;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:14px system-ui}
+li.current{font-weight:600;color:white}
+.current b{color:#271b13;background:#ffbc8c;border-color:#ffbc8c}
+.past b{color:#ffbc8c;border-color:#ffbc8c}
+.art{position:absolute;bottom:-118px;left:34px;width:234px;height:234px;transform:rotate(34deg);border-radius:52px;border:1px solid #ffc399b5;box-shadow:0 0 0 16px #ffc99915,0 0 0 32px #ffc99915,0 0 0 48px #ffc99915,0 0 0 64px #ffc9990e,0 0 0 80px #ffc9990a;z-index:-1}
+form{padding:44px clamp(24px,5vw,62px) 38px;display:flex;flex-direction:column;min-width:0}
+#step{font-size:12px;font-weight:650;letter-spacing:1.6px;color:var(--orange)}
+h1{font-size:30px;letter-spacing:-.7px;margin:8px 0 6px;line-height:1.4}
+p{color:var(--dim);margin:0 0 22px;font-size:14px}
+.row{display:flex;gap:10px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row strong{font-weight:550}
+.row span{margin-left:auto;text-align:right;font-size:13px;overflow-wrap:anywhere;max-width:70%}
+.row i{display:grid;place-items:center;background:#f2f1ec;border-radius:50%;width:22px;height:22px;font:600 13px system-ui;flex:none}
+.ok{color:var(--green)}.warn{color:#975104}.error{color:#ab3428}
+.ok i{background:#e0f4eb}.warn i{background:#fff0d9}.error i{background:#ffe1d9}
+.note{background:#f7f6f2;border:1px solid #eeeae2;padding:14px 16px;margin:20px 0 0;border-radius:12px;font-size:13px;line-height:1.8;color:#615e56;overflow-wrap:anywhere}
+#demo{color:#9a460d;background:#fff3e6;margin:0 0 15px;padding:7px 12px;border-radius:8px;font-size:13px}
+footer{margin-top:auto;padding-top:28px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+button,a{color:var(--ink);font:inherit;font-weight:550;cursor:pointer;border:0;border-radius:10px;background:none;text-decoration:none}
+button{padding:11px 16px}
+button:hover{background:#f3f1ec}
+button:disabled{opacity:.48;cursor:default}
+#next,a{background:var(--ink);color:white;padding:12px 24px;margin-left:auto}
+#next:hover,a:hover{background:#484238}
+label{font-weight:550;font-size:14px;display:block;margin-top:14px}
+input{font:inherit;display:block;width:100%;margin-top:6px;border:1px solid #d8d4cc;border-radius:10px;padding:11px 14px;min-width:0;background:white;color:inherit}
+input:focus,button:focus-visible,a:focus-visible{outline:3px solid #ef984954;outline-offset:2px;border-color:#cc7f46}
+.choices{display:flex;gap:10px}
+.choices label{flex:1;padding:15px;margin:0;border-radius:12px;border:1px solid #dfdcd6;cursor:pointer}
+.choices label:has(:checked){background:#fff8f1;border-color:#d17034}
+input[type=radio]{display:inline;width:auto;accent-color:#b3501d;margin:0 8px 0 0}
+small{display:block;color:var(--dim);font-size:13px;margin-top:6px}
+.inline{display:flex;align-items:center;gap:4px}.inline button{flex:none;font-size:13px;padding:8px;color:var(--orange)}
+#alert{color:#aa3622;font-size:14px;margin-top:14px;overflow-wrap:anywhere}
+#alert:empty{display:none}
+progress{width:100%;height:8px;accent-color:#bc5a21}
+#success a{display:inline-block;margin:16px 10px 0 0}
+[hidden]{display:none!important}
+@media(max-width:750px){
+body{display:block;padding:0;background:white}main{display:block;min-height:100vh;border-radius:0;box-shadow:none}aside{padding:22px 20px 18px}.brand{font-size:19px}.brand img{width:34px;height:34px}.brand small{font-size:9px}.art{left:auto;right:-60px;bottom:-150px}ol{margin:24px 0 0;display:flex;justify-content:space-between}li{font-size:12px;flex-direction:column;gap:6px;margin:0}li b{width:25px;height:25px;font-size:12px}li:after{display:none}form{padding:28px 22px}h1{font-size:25px}.row span{max-width:58%;font-size:12px}.choices label{padding:12px}.row{font-size:13px}.choices small{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<aside>
+  <div class="brand"><img src="LOGO_DATA" alt=""><div>光构<small>GOUO CANVAS</small></div></div>
+  <ol><li><b>1</b>环境检测</li><li><b>2</b>站点配置</li><li><b>3</b>管理员</li><li><b>4</b>安装服务</li><li><b>5</b>完成安装</li></ol>
+  <div class="art"></div>
+</aside>
+<form id="form" novalidate>
+  <div id="demo" hidden>交互演示 · 数据为模拟值，请勿填写真实密码</div>
+  <div id="step">光构安装向导</div>
+  <section>
+    <h1>检查服务器环境</h1>
+    <p>先确认这台服务器能否运行光构。</p>
+    <div id="checks" aria-live="polite">正在读取服务器信息…</div>
+    <div class="note">安装会在本机构建光构前台、管理后台和 API，并创建 MySQL 和 Redis 数据卷。已安装的 Docker 会继续使用。</div>
+  </section>
+  <section hidden>
+    <h1>设置访问方式</h1>
+    <p>管理后台始终仅允许通过本机或 SSH 隧道访问。</p>
+    <div class="choices">
+      <label><input type="radio" name="mode" value="domain" checked>域名访问<small>自动申请 HTTPS 证书</small></label>
+      <label><input type="radio" name="mode" value="local">仅本机访问<small>适合先体验或内网测试</small></label>
+    </div>
+    <label id="domainBox">站点域名<input id="domain" type="text" placeholder="canvas.example.com" maxlength="253" autocapitalize="off" spellcheck="false"><small>只填域名，不要带 https:// 或路径。</small></label>
+    <div class="note" id="domainNote">请先将域名解析到这台服务器，并让公网能访问 TCP 80、443 端口。向导会使用 Caddy，无法与占用相同端口的服务共存。</div>
+  </section>
+  <section hidden>
+    <h1>创建超级管理员</h1>
+    <p>这个账号可以管理用户、渠道、模型和计费。请妥善保管密码。</p>
+    <label>管理员账号<input id="admin" value="admin" autocomplete="username" maxlength="12"><small>3–12 位，字母开头，可用字母、数字、下划线和短横线。</small></label>
+    <label for="password">登录密码</label>
+    <div class="inline"><input id="password" type="password" autocomplete="new-password" maxlength="20"><button type="button" id="reveal">显示</button><button type="button" id="generate">随机生成</button></div>
+    <small>16–20 位英文字母、数字或符号，不含空格。至少 6 种不同字符。</small>
+    <label>确认密码<input id="confirm" type="password" autocomplete="new-password" maxlength="20"></label>
+  </section>
+  <section hidden>
+    <h1 id="heading">确认安装</h1>
+    <p id="hint"></p>
+    <div id="summary"></div>
+    <progress id="bar" hidden></progress>
+    <div id="tasks" aria-live="polite"></div>
+    <div id="info" class="note">点击开始安装后，向导会按需安装 Docker，下载镜像和依赖。请保持 SSH 会话开启。不会调用付费模型。</div>
+  </section>
+  <section hidden id="success">
+    <h1>光构已就绪</h1>
+    <p>站点和管理端已通过检查。请使用刚才设置的账号登录。</p>
+    <div id="result"></div>
+    <div class="note">管理端通过 SSH 隧道访问。安装向导将在两分钟后关闭，届时如需继续访问，请按终端提示重新建立转发。<br>下一步请在「光构运营」添加渠道，配置模型和价格，再开放使用。</div>
+    <a id="site" target="_blank" rel="noopener noreferrer">打开光构</a>
+    <a id="panel" href="http://127.0.0.1:13000/panel" target="_blank" rel="noopener noreferrer">管理后台</a>
+  </section>
+  <div id="alert" role="alert"></div>
+  <footer><button type="button" id="back">重新检测</button><button type="submit" id="next" disabled>下一步 →</button></footer>
+</form>
+</main>
+<script>
+const demo = location.protocol === 'file:'
+const $ = id => document.getElementById(id)
+const token = location.hash.slice(1)
+const titles = ['环境检测','站点配置','管理员','安装服务','完成安装']
+let page = 0, locked = false, active = false, config, simulated = -1
+const stages = ['准备 Docker 环境','生成独立密钥','构建前台、后台和服务端','初始化 MySQL 与 Redis','创建管理员并启动光构','验证页面和接口','配置并验证 HTTPS']
+if (demo) {
+  $('demo').hidden = false
+  $('domain').value = 'canvas.example.com'
+  $('site').hidden = $('panel').hidden = true
+}
+function row(label, text, kind='') {
+  const div = document.createElement('div')
+  div.className = 'row ' + kind
+  for (const [tag,value] of [['i',({ok:'✓',error:'×',warn:'!',busy:'…'})[kind] || '·'],['strong',label],['span',text]]) {
+    const el = document.createElement(tag)
+    el.textContent = value
+    div.append(el)
+  }
+  return div
+}
+function show(n) {
+  page = n
+  $('alert').textContent = ''
+  $('step').textContent = '0' + (n+1) + ' / 05    ·    ' + titles[n]
+  document.querySelectorAll('section').forEach((s,i)=>s.hidden = i!==n)
+  document.querySelectorAll('li').forEach((li,i)=>{
+    li.className = i===n?'current':i<n?'past':''
+    li.firstChild.textContent = i<n?'✓':i+1
+  })
+  $('back').textContent = n===0?'重新检测':'上一步'
+  $('back').hidden = n===4 || (n===3 && (locked || active))
+  $('next').hidden = n===4 || active
+  $('next').disabled = n===0
+  $('next').textContent = n===3?(locked?'继续安装':'开始安装'):'下一步 →'
+  if (n===3) {
+    $('summary').replaceChildren(row('站点', config.domain || '仅本机访问'),row('管理员',config.admin))
+    $('summary').hidden = active
+    $('heading').textContent = active?'正在安装光构':locked?'继续上次安装':'确认安装'
+    $('hint').textContent = locked?'保留原有配置和账号，已完成的步骤可重复检查。':'检查访问方式和管理员账号后再开始。'
+    $('tasks').replaceChildren()
+    $('bar').hidden = !active
+  }
+}
+async function api(route, data) {
+  if (demo) {
+    if (route==='/check') return {checks:[['操作系统','Ubuntu 24.04 LTS','ok'],['可用磁盘','68.3 GB','ok'],['系统内存','8.0 GB','ok'],['Docker 与 Compose','安装时自动配置','warn']]}
+    if (route==='/install') {simulated=0;return {}}
+    const stage = simulated
+    if (simulated>=0) simulated++
+    return {stage,state:stage<0?'idle':stage>=(config.domain?7:6)?'done':'running',steps:stages,config}
+  }
+  const response = await fetch(route,{method:data?'POST':'GET',headers:{'X-Setup-Token':token,'Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+  const result = await response.json()
+  if (!response.ok) throw Error(result.error || '安装链接无效，请使用终端打印的完整地址')
+  return result
+}
+async function check() {
+  show(0)
+  $('back').disabled = true
+  try {
+    const {checks} = await api('/check')
+    $('checks').replaceChildren(...checks.map(x=>row(...x)))
+    $('next').disabled = checks.some(x=>x[2]==='error')
+  } catch(e) { $('alert').textContent = e.message }
+  finally { $('back').disabled = false }
+}
+function local() {return $('form').elements.mode.value==='local'}
+$('form').onchange=()=>{
+  $('domainBox').hidden = local()
+  $('domainNote').textContent = local()?'站点只绑定服务器 127.0.0.1:8080。使用 SSH 转发后，在电脑上访问 http://127.0.0.1:18080。':'请将域名解析到本机，并确保 80、443 端口空闲且允许公网访问。'
+}
+$('back').onclick = ()=>page===0?check():show(page-1)
+$('reveal').onclick = ()=>{
+  const reveal = $('password').type==='password'
+  $('password').type = reveal?'text':'password'
+  $('reveal').textContent = reveal?'隐藏':'显示'
+}
+$('generate').onclick = ()=>{
+  // 15 字节编码后恰好 20 个字符，符合后台长度限制。
+  $('confirm').value = $('password').value = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(15))))
+  $('password').type = 'text'
+  $('reveal').textContent = '隐藏'
+  $('alert').textContent = '请将生成的密码保存到密码管理器。'
+}
+async function poll() {
+  try {
+    const s = await api('/status')
+    locked = !!s.config
+    if (locked) config = s.config
+    active = s.state==='running'
+    if (s.state==='done') {
+      show(4)
+      const address = config.domain?'https://'+config.domain:'http://127.0.0.1:18080'
+      $('site').href = address
+      $('result').replaceChildren(row('站点',address,'ok'),row('超级管理员',config.admin,'ok'),row('管理后台','http://127.0.0.1:13000/panel','ok'))
+      return
+    }
+    if (!active && !locked && !config) {
+      await check()
+      $('alert').textContent = s.message || ''
+      return
+    }
+    if (locked) $('password').value = $('confirm').value = ''
+    show(3)
+    if (active || s.state==='error') {
+      $('summary').hidden = true
+      $('hint').textContent = active?'首次构建需要下载依赖，请保持 SSH 连接。':'可以修正问题后重试，已有数据卷会保留。'
+      const steps = s.steps.slice(0,config?.domain?7:6)
+      $('bar').max = steps.length
+      $('bar').value = s.stage
+      $('tasks').replaceChildren(...steps.map((x,i)=>i<s.stage?row(x,'已完成','ok'):i===s.stage?row(x,active?'进行中':'中断',active?'busy':'error'):row(x,'等待')))
+      if (active) setTimeout(poll,demo?650:2000)
+      else {
+        $('heading').textContent = '安装暂时中断'
+        $('alert').textContent = s.message
+        $('next').textContent = '重试安装'
+      }
+    }
+  } catch(e) {
+    $('alert').textContent = '连接中断，请检查 SSH 会话并刷新页面。' + e.message
+  }
+}
+$('form').onsubmit = async event=>{
+  event.preventDefault()
+  if (active || $('next').disabled || page===4) return
+  try {
+    const domain = local()?'':$('domain').value.trim().toLowerCase()
+    const admin = $('admin').value.trim()
+    if (page===1 && !local() && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) throw Error('请填写完整域名，例如 canvas.example.com')
+    if (page===2) {
+      const pw = $('password').value
+      if (!/^[A-Za-z][A-Za-z0-9_-]{2,11}$/.test(admin)) throw Error('请按账号下方的要求设置管理员名')
+      if (!/^[!-~]{16,20}$/.test(pw) || new Set(pw).size<6) throw Error('密码长度或复杂度不足，可点击随机生成')
+      if (pw!==$('confirm').value) throw Error('两次输入的密码不一致')
+      config = {domain,admin}
+    }
+    if (page!==3) return show(page+1)
+    active = true
+    show(3)
+    await api('/install',locked?{resume:true}:{...config,password:$('password').value})
+    await poll()
+  } catch(e) {
+    if (active) {active=false;show(3)}
+    $('alert').textContent=e.message
+  }
+}
+poll()
+</script>
+</body>
+</html>

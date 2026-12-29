@@ -255,6 +255,9 @@ func TestPriceSyncKeepsGouoFields(t *testing.T) {
 func TestGouoSizeTiersMigration(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sizes.db")), &gorm.Config{})
 	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, pool.Close()) })
 	require.NoError(t, db.AutoMigrate(&Price{}))
 	// 旧版的“最大尺寸”列，新版结构体已不再读写
 	require.NoError(t, db.Exec("ALTER TABLE prices ADD COLUMN gouo_max_size varchar(10)").Error)
